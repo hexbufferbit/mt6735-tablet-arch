@@ -69,6 +69,7 @@ computer, started from RAM, nothing written to the tablet. Almost all developmen
 | `system/files` | the tablet's own programs and settings (see next section) | `a64/files` |
 | `system/pkg` | the `q78-tablet` package: update channel, restore points, checks | `a64/pkg` |
 | `tools/` | a small fastboot client that this boot loader tolerates, RAM boot, test helpers | top level, `boot/`, `ssh/`, `ssh/tmp/`, `usb/` |
+| `docs/porting-guide.md` | **start here if you want to do this yourself**: the steps in order, with the file for each | |
 | `docs/how-it-works.md` | the working notes: every problem that cost time and how it was solved | |
 | `docs/recovery.md` | what to do when it does not start | |
 
@@ -114,6 +115,8 @@ Phosh alone was not enough on an 800 x 1280 screen with three hardware keys, so 
 
 ## If you want to try this on your own device
 
+The full route, step by step, is in **[docs/porting-guide.md](docs/porting-guide.md)**. In short:
+
 1. **Back everything up first** with [mtkclient](https://github.com/bkerler/mtkclient), every partition, and keep it somewhere safe.
    The partitions `nvdata`, `nvram`, `protect1/2` and `proinfo` hold the IMEI and radio calibration: never write to them.
 2. Find out what your boot loader tolerates. This one hangs with a current `fastboot`; `tools/mini_fastboot.py` talks to it slowly
@@ -130,8 +133,10 @@ You can brick a device this way. Everything here was done on one tablet, by its 
 
 ## Credits
 
-- The MT6735 mainline kernel work by **Yassine Oudjana**, with patches by Sonya Sireneva and Cristian Cozzolino, and the
-  postmarketOS community around it. This port stands on that work.
+- The [MT6735 mainline](https://gitlab.com/mt6735-mainline) kernel work by **Yassine Oudjana**, with patches by Sonya Sireneva and
+  Cristian Cozzolino, and the postmarketOS community around it. This port stands on that work.
+- [zimage64](https://gitlab.com/sleirsgoevy/zimage64) and [mt6735-smp-fix](https://gitlab.com/mt6735-mainline/mt6735-smp-fix), which let
+  a 32-bit boot loader start a 64-bit kernel on all four cores.
 - [mtkclient](https://github.com/bkerler/mtkclient) for backup and rescue.
 - Arch Linux ARM, Phosh/phoc, squeekboard (its `number` and `pin` layouts are needed next to the ones here), PipeWire, Panfrost,
   uMTP-Responder.
