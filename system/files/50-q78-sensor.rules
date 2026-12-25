@@ -1,0 +1,2 @@
+// the rotate button reads the motion sensor
+polkit.addRule(function(a, s) { if (a.id == "net.hadess.SensorProxy.claim-sensor" && s.isInGroup("input")) return polkit.Result.YES; });

@@ -1,0 +1,475 @@
+#!/usr/bin/python3
+"""q78-navbar : back, home, open apps and side-by-side buttons along the bottom of the screen.
+Also opens every new app window full size (dialogs keep their own size). Window list: the compositor's
+wlr-foreign-toplevel protocol, spoken directly. Home is a plain page of apps. When the last window of an app closes,
+whatever it left running is stopped too."""
+import glob,math,os,re,signal,socket,struct,subprocess,sys,time
+import cairo,gi
+HOME='q78-home'
+import warnings; warnings.simplefilter('ignore')
+gi.require_version('Gtk','3.0'); gi.require_version('Gdk','3.0'); gi.require_version('GtkLayerShell','0.1')
+from gi.repository import Gdk,GdkPixbuf,Gio,GLib,Gtk,Pango,PangoCairo,GtkLayerShell as L
+
+signal.signal(signal.SIGUSR1,signal.SIG_IGN)      # until the power menu exists
+def send(c):
+    try:
+        f=os.open('/run/q78-cmd',os.O_WRONLY|os.O_NONBLOCK); os.write(f,c.encode()); os.close(f)
+    except OSError as e: print(e,flush=True)
+
+from gi.repository import GLib as _g; _g.set_prgname(HOME)
+
+class Windows:
+    IF='zwlr_foreign_toplevel_manager_v1'
+    def __init__(self,changed):
+        self.s=socket.socket(socket.AF_UNIX); self.s.connect(os.path.join(os.environ['XDG_RUNTIME_DIR'],os.environ.get('WAYLAND_DISPLAY','wayland-0')))
+        self.buf=b''; self.win={}; self.mgr=self.seat=None; self.id=2; self.changed=changed
+        self.put(1,1,struct.pack('<I',2)); GLib.io_add_watch(self.s.fileno(),GLib.PRIORITY_DEFAULT,GLib.IO_IN|GLib.IO_HUP|GLib.IO_ERR,self.read)
+    def put(self,o,op,b=b''): self.s.sendall(struct.pack('<IHH',o,op,8+len(b))+b)
+    def bind(self,name,iface,v,i):
+        t=iface.encode()+b'\0'; self.put(2,0,name+struct.pack('<I',len(t))+t+b'\0'*(-len(t)%4)+struct.pack('<II',v,i))
+    def activate(self,o): self.put(o,4,struct.pack('<I',self.seat))
+    def close(self,o):
+        self.put(o,5); app=self.win.get(o,{}).get('app')
+        # an app that ignores the request (v2rayN hides itself and stays) is ended; one that asks something first is left alone
+        if app: GLib.timeout_add(2500,lambda: o in self.win and not any(w['parent']==o for w in self.win.values()) and end(app,True) and False)
+    def apps(self): return [(o,w) for o,w in self.win.items() if not w['parent'] and w['app']!=HOME]
+    def home(self): return next((o for o,w in self.win.items() if w['app']==HOME),None)
+    def at_home(self): o=self.home(); return o is not None and 2 in self.win[o]['state']
+    def split(self):
+        """the two apps used last, next to each other"""
+        two=sorted(self.apps(),key=lambda x: -x[1].get('used',0))[:2]
+        if len(two)<2: return
+        (l,_),(r,_)=two; step=[lambda: self.activate(l),lambda: send('['),lambda: self.activate(r),lambda: send(']')]
+        for n,f in enumerate(step): GLib.timeout_add(1+n*350,lambda f=f: f() and False)
+    def close_top(self):
+        for o,w in self.apps():
+            if 2 in w['state']: self.close(o); return
+    def read(self,*_):
+        d=self.s.recv(65536)
+        if not d: sys.exit(1)
+        self.buf+=d
+        while len(self.buf)>=8:
+            o,op,n=struct.unpack_from('<IHH',self.buf)
+            if len(self.buf)<n: break
+            b,self.buf=self.buf[8:n],self.buf[n:]; self.event(o,op,b)
+        return True
+    def event(self,o,op,b):
+        text=lambda b: b[4:3+struct.unpack_from('<I',b)[0]].decode(errors='replace')
+        if o==1 and op==0: sys.exit('compositor: '+text(b[8:]))
+        elif o==2 and op==0:
+            n,v=text(b[4:]),struct.unpack('<I',b[-4:])[0]
+            if n==self.IF: self.id+=1; self.mgr=self.id; self.bind(b[:4],n,min(3,v),self.id)
+            elif n=='wl_seat' and not self.seat: self.id+=1; self.seat=self.id; self.bind(b[:4],n,1,self.id)
+        elif o==self.mgr and op==0: self.win[struct.unpack('<I',b)[0]]={'app':'','title':'','state':(),'parent':0,'new':True}
+        elif o in self.win:
+            w=self.win[o]
+            if op==0: w['title']=text(b)
+            elif op==1: w['app']=text(b)
+            elif op==4: w['state']=struct.unpack(f'<{len(b)//4-1}I',b[4:])
+            elif op==7: w['parent']=struct.unpack('<I',b)[0]
+            elif op==6:
+                del self.win[o]; self.put(o,7); self.changed()
+                if w['app'] and w['app']!=HOME and not w['parent']: GLib.timeout_add(1500,end,w['app'])
+            elif op==5:
+                if w['new'] and not w['parent'] and 0 not in w['state'] and 3 not in w['state']: self.put(o,0)
+                on=2 in w['state']
+                if on and not w.get('on'): w['used']=time.monotonic()
+                if w['new'] and not w['parent'] and not on: self.activate(o)
+                w['new']=False; w['on']=on; self.changed()
+
+css=Gtk.CssProvider(); css.load_from_data(b'''window.bar{background:#0b0e13} window.sheet{background:rgba(0,0,0,.45)}
+ .bar button{background:none;border:none;border-radius:99px;box-shadow:none;padding:0;min-height:40px;min-width:88px;color:#d7dde6}
+ .bar button:active{background:rgba(23,147,209,.55)}
+ .card{background:#141a22;border-radius:22px;padding:12px;color:#e8edf3}
+ .card button{background:none;border:none;box-shadow:none;border-radius:16px;min-height:56px;padding:0 12px;color:#e8edf3}
+ .card button.on{background:rgba(23,147,209,.22)} .card button.all{background:rgba(255,255,255,.08);min-height:48px;font-weight:700} .card button:active{background:rgba(23,147,209,.5)} window.vpn{background:transparent} .vpn label{font-size:12px;font-weight:700} .vpn{color:#4cc2ff}
+ window.home,.home scrolledwindow,.home viewport,.home flowbox{background:none}
+ window.opening{background:transparent} .opening .card{background:rgba(20,26,34,.94);border-radius:26px;padding:16px} .opening label{color:#e8edf3;font-weight:600}
+ .home label{color:#e8edf3} .home label.name{font-size:14px;text-shadow:0 1px 3px #000} .home label.time{font-size:64px;font-weight:200}
+ .home button{background:none;border:none;box-shadow:none;border-radius:20px;padding:12px 4px} .home button:active,.home button.wait{background:rgba(23,147,209,.35)}
+ .home button.stats{background:rgba(20,26,34,.72);border-radius:20px;padding:12px 14px} .home .stats label{font-size:14px;font-weight:600} .home .stats .val{color:#9fb3c4}
+ .stats levelbar block{min-height:4px;border:none;border-radius:4px;background:rgba(255,255,255,.12)} .stats levelbar block.filled{background:#1793d1}
+ .sheet .ask{color:#e8edf3;padding:14px} .sheet .warn{background:#a8322a;color:#fff} .none{padding:22px;color:#9aa6b2}''')
+def appinfo(a):
+    for n in (a,a.lower()):
+        try: return Gio.DesktopAppInfo.new(n+'.desktop') or 1/0
+        except (TypeError,ZeroDivisionError): pass
+    for i in Gio.AppInfo.get_all():
+        if a and (i.get_startup_wm_class() or '').lower()==a.lower(): return i
+
+def end(app,force=False):
+    """stop the units an app without windows still has; the desktop's own parts never match an app's name"""
+    if not force and any(w['app']==app for w in W.win.values()): return False
+    i=appinfo(app); keys={app.lower()}|({i.get_id()[:-8].lower()} if i else set())
+    try: units=subprocess.run(['systemctl','--user','list-units','--type=scope,service','--state=active','--plain','--no-legend'],capture_output=True,text=True,timeout=5).stdout
+    except subprocess.TimeoutExpired: return False
+    for u in (l.split()[0] for l in units.splitlines() if l.strip()):
+        n=re.sub(r'\\x([0-9a-f]{2})',lambda m: chr(int(m[1],16)),u).lower()
+        if (u.startswith('app-') or u.startswith('dbus-')) and any(re.search('-'+re.escape(k)+r'(-\d+)?(@\d+)?\.(scope|service)$',n) for k in keys):
+            # asked to end; whatever is still there 3 s later is killed
+            print('ending',u,flush=True); subprocess.Popen(['sh','-c','systemctl --user --no-block stop "$0"; sleep 3; systemctl --user -q is-active "$0" && systemctl --user kill -s KILL "$0"',u])
+    if i: subprocess.Popen(['/usr/bin/q78-ready','again',i.get_id()[:-8]])      # a fast app waits anew
+    return False
+
+class Sheet(Gtk.Window):
+    """the open apps: tap one to go to it, x closes it, tap elsewhere to leave"""
+    def __init__(self):
+        super().__init__(); self.get_style_context().add_class('sheet'); L.init_for_window(self); L.set_namespace(self,'q78-apps'); L.set_layer(self,L.Layer.TOP)
+        for e in(L.Edge.TOP,L.Edge.BOTTOM,L.Edge.LEFT,L.Edge.RIGHT): L.set_anchor(self,e,True)
+        L.set_keyboard_mode(self,L.KeyboardMode.NONE)
+        self.set_app_paintable(True); v=self.get_screen().get_rgba_visual(); v and self.set_visual(v)
+        back=Gtk.EventBox(visible_window=False); back.connect('button-release-event',lambda *_: self.hide()); self.add(back)
+        self.card=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=4,valign=Gtk.Align.END,halign=Gtk.Align.CENTER,margin=16); self.card.get_style_context().add_class('card'); self.card.set_size_request(560,-1)
+        eat=Gtk.EventBox(visible_window=False,valign=Gtk.Align.END,halign=Gtk.Align.CENTER); eat.connect('button-release-event',lambda *_: True); eat.add(self.card); back.add(eat)
+    def fill(self):
+        for c in self.card.get_children(): self.card.remove(c)
+        for o,w in W.apps():
+            i=appinfo(w['app']); name=i.get_display_name() if i else w['app'] or w['title']
+            row=Gtk.Box(spacing=4); b=Gtk.Button(hexpand=True); h=Gtk.Box(spacing=14); b.add(h); b.set_can_focus(False)
+            if 2 in w['state']: b.get_style_context().add_class('on')
+            img=Gtk.Image.new_from_gicon(i.get_icon(),Gtk.IconSize.DND) if i and i.get_icon() else Gtk.Image.new_from_icon_name('application-x-executable',Gtk.IconSize.DND)
+            img.set_pixel_size(36); h.pack_start(img,False,False,0)
+            h.pack_start(Gtk.Label(label=name if w['title'] in('',name) else f"{name} — {w['title']}",xalign=0,ellipsize=Pango.EllipsizeMode.END),True,True,0)
+            b.connect('clicked',lambda _,o=o: (W.activate(o),self.hide())); row.pack_start(b,True,True,0)
+            x=Gtk.Button.new_from_icon_name('window-close-symbolic',Gtk.IconSize.LARGE_TOOLBAR); x.set_can_focus(False); x.connect('clicked',lambda _,o=o: W.close(o)); row.pack_start(x,False,False,0)
+            self.card.pack_start(row,False,False,0)
+        if self.card.get_children():
+            b=Gtk.Button(label='Clear all'); b.set_can_focus(False); b.get_style_context().add_class('all'); b.connect('clicked',lambda *_: ([W.close(o) for o,w in W.apps()],self.hide(),home.open())); self.card.pack_start(b,False,False,0)
+        else:
+            l=Gtk.Label(label='No open apps'); l.get_style_context().add_class('none'); self.card.pack_start(l,False,False,0)
+        self.card.show_all()
+    def toggle(self):
+        if self.get_visible(): self.hide()
+        else: self.fill(); self.show_all()
+
+class Ask(Gtk.Window):
+    """hold an app on the home page: its name, and removing it"""
+    def __init__(self):
+        super().__init__(); self.get_style_context().add_class('sheet'); L.init_for_window(self); L.set_namespace(self,'q78-ask'); L.set_layer(self,L.Layer.TOP); L.set_keyboard_mode(self,L.KeyboardMode.NONE)
+        for e in(L.Edge.TOP,L.Edge.BOTTOM,L.Edge.LEFT,L.Edge.RIGHT): L.set_anchor(self,e,True)
+        self.set_app_paintable(True); v=self.get_screen().get_rgba_visual(); v and self.set_visual(v); self.busy=False; self.opened=0
+        back=Gtk.EventBox(visible_window=False); back.connect('button-release-event',lambda *_: self.busy or time.monotonic()-self.opened<.6 or self.hide()); self.add(back)      # not the finger that held the icon
+        self.card=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=6); self.card.get_style_context().add_class('card'); self.card.set_size_request(460,-1)
+        eat=Gtk.EventBox(visible_window=False,valign=Gtk.Align.CENTER,halign=Gtk.Align.CENTER); eat.connect('button-release-event',lambda *_: True); eat.add(self.card); back.add(eat)
+    def page(self,text,*buttons):
+        for c in self.card.get_children(): c.destroy()
+        h=Gtk.Box(spacing=16,halign=Gtk.Align.CENTER); g=Gtk.Image.new_from_gicon(self.i.get_icon() or Gio.ThemedIcon.new('application-x-executable'),Gtk.IconSize.DIALOG); g.set_pixel_size(56); h.pack_start(g,False,False,8)
+        l=Gtk.Label(label=text,wrap=True,max_width_chars=30,xalign=0); l.get_style_context().add_class('ask'); h.pack_start(l,False,False,0); self.card.pack_start(h,False,False,0)
+        for t,f,c in buttons:
+            b=Gtk.Button(label=t); b.set_can_focus(False); c and b.get_style_context().add_class(c); b.connect('clicked',lambda _,f=f: f()); self.card.pack_start(b,False,False,0)
+        self.show_all()
+    def about(self,i):
+        if self.busy: return
+        self.i=i; self.opened=time.monotonic(); self.page(i.get_display_name(),('Open',lambda: (self.hide(),home.launch(None,i)),None),('Uninstall',lambda: self.run('check',self.checked),None),('Cancel',self.hide,None))
+    def run(self,what,then):
+        self.busy=True; self.page(('Removing ' if what=='remove' else 'Looking at ')+self.i.get_display_name()+'…')
+        c=(['pkexec'] if what=='remove' else [])+['/usr/bin/q78-uninstall',what,self.i.get_filename()]; p=Gio.Subprocess.new(c,Gio.SubprocessFlags.STDOUT_PIPE|Gio.SubprocessFlags.STDERR_MERGE)
+        def done(p,r):
+            self.busy=False
+            try: _,o,_=p.communicate_utf8_finish(r)
+            except GLib.Error as e: o=str(e)
+            then(p.get_if_exited() and p.get_exit_status()==0,(o or '').strip().splitlines()[-1:] or [''])
+        p.communicate_utf8_async(None,None,done)
+    def checked(self,ok,o):
+        n=self.i.get_display_name()
+        if not ok: self.page(o[0] or f'{n} cannot be removed.',('OK',self.hide,None)); return
+        self.page(f'Remove {n}?'+(f' This also removes {o[0]}.' if o[0] else ''),('Remove',self.remove,'warn'),('Cancel',self.hide,None))
+    def remove(self):
+        for o,w in W.apps():
+            if (j:=appinfo(w['app'])) and j.get_id()==self.i.get_id(): W.close(o)
+        self.run('remove',lambda ok,o: self.page(f'{self.i.get_display_name()} was removed.' if ok else (o[0] or 'Not removed.'),('OK',self.hide,None)))
+
+class Fast(Gtk.Window):
+    """which apps wait in memory and open at once (q78-ready)"""
+    def __init__(self):
+        super().__init__(); self.get_style_context().add_class('sheet'); L.init_for_window(self); L.set_namespace(self,'q78-fast'); L.set_layer(self,L.Layer.TOP); L.set_keyboard_mode(self,L.KeyboardMode.NONE)
+        for e in(L.Edge.TOP,L.Edge.BOTTOM,L.Edge.LEFT,L.Edge.RIGHT): L.set_anchor(self,e,True)
+        self.set_app_paintable(True); v=self.get_screen().get_rgba_visual(); v and self.set_visual(v)
+        back=Gtk.EventBox(visible_window=False); back.connect('button-release-event',lambda *_: self.hide()); self.add(back)
+        self.card=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=4); self.card.get_style_context().add_class('card'); self.card.set_size_request(520,-1)
+        eat=Gtk.EventBox(visible_window=False,valign=Gtk.Align.CENTER,halign=Gtk.Align.CENTER); eat.connect('button-release-event',lambda *_: True); eat.add(self.card); back.add(eat)
+    def open(self):
+        for c in self.card.get_children(): c.destroy()
+        t=Gtk.Label(xalign=0,wrap=True,max_width_chars=44,margin=8); t.set_markup('<b>Fast apps</b>\n<small><span alpha="70%">A chosen app opens faster. Where it can, it waits in memory and opens at once; waiting uses memory, not battery.</span></small>'); self.card.pack_start(t,False,False,0)
+        try: rows=[l.split('\t') for l in subprocess.run(['/usr/bin/q78-ready','list'],capture_output=True,text=True,timeout=10).stdout.splitlines()]
+        except (OSError,subprocess.TimeoutExpired): rows=[]
+        self.sw=[]
+        rows=sorted((x for x in rows if len(x)==4),key=lambda x:(x[1]!='wait',x[0].lower())); box=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=4)
+        sc=Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER); sc.set_size_request(-1,720); sc.add(box); self.card.pack_start(sc,False,False,0)
+        for a,kind,mb,on in rows:
+            try: i=Gio.DesktopAppInfo.new(a+'.desktop')
+            except TypeError: continue
+            if not i.should_show(): continue
+            h=Gtk.Box(spacing=14,margin_start=8,margin_end=8); g=Gtk.Image.new_from_gicon(i.get_icon() or Gio.ThemedIcon.new('application-x-executable'),Gtk.IconSize.DND); g.set_pixel_size(36); h.pack_start(g,False,False,0)
+            l=Gtk.Label(xalign=0); l.set_markup(GLib.markup_escape_text(i.get_display_name())+'\n<small><span alpha="70%">'+(f'waits in memory, about {mb} MB' if kind=='wait' else 'its files are kept in spare memory')+'</span></small>'); h.pack_start(l,True,True,0)
+            s=Gtk.Switch(active=on=='on',valign=Gtk.Align.CENTER); s.set_can_focus(False); s.connect('notify::active',lambda s,_,a=a: (subprocess.Popen(['/usr/bin/q78-ready','on' if s.get_active() else 'off',a]),self.sum()))
+            h.pack_start(s,False,False,0); h.set_size_request(-1,56); self.sw.append((s,int(mb))); box.pack_start(h,False,False,0)
+        self.total=Gtk.Label(xalign=0,margin=8); self.card.pack_start(self.total,False,False,0); self.sum()
+        b=Gtk.Button(label='Done'); b.set_can_focus(False); b.get_style_context().add_class('all'); b.connect('clicked',lambda *_: self.hide()); self.card.pack_start(b,False,False,0); self.show_all()
+    def sum(self):
+        m={l.split(':')[0]:int(l.split()[1]) for l in open('/proc/meminfo')}
+        self.total.set_markup(f'<small>Waiting apps: about {sum(mb for s,mb in self.sw if s.get_active())} MB of {m["MemTotal"]//1024} MB · free now {m["MemAvailable"]//1024} MB</small>')
+
+class Power(Gtk.Window):
+    """hold the power key: sleep, screen off, restart, power off"""
+    def __init__(self):
+        super().__init__(); self.get_style_context().add_class('sheet'); L.init_for_window(self); L.set_namespace(self,'q78-power'); L.set_layer(self,L.Layer.OVERLAY); L.set_keyboard_mode(self,L.KeyboardMode.NONE)
+        for e in(L.Edge.TOP,L.Edge.BOTTOM,L.Edge.LEFT,L.Edge.RIGHT): L.set_anchor(self,e,True)
+        self.set_app_paintable(True); v=self.get_screen().get_rgba_visual(); v and self.set_visual(v)
+        back=Gtk.EventBox(visible_window=False); back.connect('button-release-event',lambda *_: self.hide()); self.add(back)
+        card=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=6); card.get_style_context().add_class('card'); card.set_size_request(460,-1)
+        eat=Gtk.EventBox(visible_window=False,valign=Gtk.Align.CENTER,halign=Gtk.Align.CENTER); eat.connect('button-release-event',lambda *_: True); eat.add(card); back.add(eat)
+        for name,text,icon,do in (('Sleep','Saves the most battery; apps pause','weather-clear-night-symbolic',lambda: send('z')),('Screen off','Apps, music and downloads keep running','video-display-symbolic',lambda: send('o')),
+                ('Restart',None,'system-reboot-symbolic',lambda: subprocess.Popen(['systemctl','reboot'])),('Power off',None,'system-shutdown-symbolic',lambda: subprocess.Popen(['systemctl','poweroff']))):
+            b=Gtk.Button(); b.set_can_focus(False); h=Gtk.Box(spacing=16); g=Gtk.Image.new_from_icon_name(icon,Gtk.IconSize.DND); g.set_pixel_size(30); h.pack_start(g,False,False,6)
+            t=Gtk.Label(xalign=0); t.set_markup(name+(f'\n<small><span alpha="70%">{text}</span></small>' if text else '')); h.pack_start(t,True,True,0); b.add(h)
+            b.connect('clicked',lambda _,do=do: (self.hide(),GLib.timeout_add(250,lambda: do() and False))); card.pack_start(b,False,False,0)
+    def toggle(self): self.hide() if self.get_visible() else self.show_all(); return True
+
+def favorites():
+    src=Gio.SettingsSchemaSource.get_default()      # asking for a missing schema would end the program
+    for n in ('mobi.phosh.shell','sm.puri.phosh'):
+        k=src.lookup(n,True)
+        if k and k.has_key('favorites'): return Gio.Settings.new(n).get_strv('favorites')
+    return []
+
+class Vpn(Gtk.Window):
+    """a shield in the top bar while a tunnel (v2rayN's TUN) or a system proxy is on; touches go through it"""
+    def __init__(self):
+        super().__init__(); self.get_style_context().add_class('vpn'); L.init_for_window(self); L.set_namespace(self,'q78-vpn'); L.set_layer(self,L.Layer.OVERLAY); L.set_exclusive_zone(self,-1)
+        L.set_anchor(self,L.Edge.TOP,True); L.set_anchor(self,L.Edge.LEFT,True); L.set_margin(self,L.Edge.LEFT,34); L.set_margin(self,L.Edge.TOP,4); L.set_keyboard_mode(self,L.KeyboardMode.NONE)
+        v=self.get_screen().get_rgba_visual(); v and self.set_visual(v)
+        b=Gtk.Box(spacing=4); b.pack_start(Gtk.Image.new_from_icon_name('network-vpn-symbolic',Gtk.IconSize.MENU),False,False,0); b.pack_start(Gtk.Label(label='VPN'),False,False,0); self.add(b); b.show_all()
+        self.proxy=Gio.Settings.new('org.gnome.system.proxy'); self.connect('realize',lambda w: w.input_shape_combine_region(cairo.Region())); GLib.timeout_add_seconds(2,self.look); self.look()
+    def serving(self):
+        ports={f"{self.proxy.get_child(k).get_int('port'):04X}" for k in ('http','socks')}-{'0000'}
+        for f in ('/proc/net/tcp','/proc/net/tcp6'):
+            for l in open(f):
+                v=l.split()
+                if v[3]=='0A' and v[1].rsplit(':',1)[1] in ports: return True
+        return False
+    def look(self):
+        try: tun=any(os.path.exists(f'/sys/class/net/{n}/tun_flags') for n in os.listdir('/sys/class/net'))
+        except OSError: tun=False
+        on=tun or self.proxy.get_string('mode')=='manual' and self.serving()
+        if on!=self.get_visible(): self.set_visible(on)
+        return True
+
+class Dots(Gtk.DrawingArea):
+    """three dots, one lit in turn. Moves only when told to: a smooth spinner costs half a processor core while the app needs it"""
+    def __init__(self): super().__init__(); self.set_size_request(70,14); self.n=0; self.connect('draw',self.paint)
+    def step(self): self.n+=1; self.queue_draw()
+    def paint(self,w,c):
+        x=w.get_allocated_width()/2-20
+        for k in range(3): c.set_source_rgba(.09,.58,.82,1 if k==self.n%3 else .3); c.arc(x+20*k,7,4,0,6.2832); c.fill()
+
+class Opening(Gtk.Window):
+    """icon and dots from the tap until the app has really drawn something, so that no bare grey window is ever left alone"""
+    def __init__(self):
+        super().__init__(); self.get_style_context().add_class('opening'); L.init_for_window(self); L.set_namespace(self,'q78-opening'); L.set_layer(self,L.Layer.OVERLAY); L.set_keyboard_mode(self,L.KeyboardMode.NONE)
+        v=self.get_screen().get_rgba_visual(); v and self.set_visual(v); self.set_size_request(230,170); self.busy=False; self.app=None
+        b=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=12,valign=Gtk.Align.CENTER); b.get_style_context().add_class('card'); self.img=Gtk.Image(); self.img.set_pixel_size(64); self.name=Gtk.Label(); self.spin=Dots()
+        for x in(self.img,self.name,self.spin): b.pack_start(x,False,False,4)
+        self.add(b); b.show_all(); self.connect('realize',lambda w: w.input_shape_combine_region(cairo.Region()))
+    def begin(self,i):
+        self.app=i.get_id(); self.t=time.monotonic(); self.img.set_from_gicon(i.get_icon() or Gio.ThemedIcon.new('application-x-executable'),Gtk.IconSize.DIALOG); self.img.set_pixel_size(64)
+        self.name.set_text(i.get_display_name()); self.show(); GLib.timeout_add(500,self.check,self.t)
+    def end(self): self.app=None; self.hide()
+    def check(self,t):
+        if self.app is None or t!=self.t: return False
+        if time.monotonic()-t>60: self.end(); return False
+        self.spin.step()
+        if self.busy: return True
+        if not any(2 in w['state'] and (j:=appinfo(w['app'])) and j.get_id()==self.app for _,w in W.apps()): return True
+        a=w0.get_allocated_width() or 800; h=Gdk.Display.get_default().get_monitor(0).get_geometry().height
+        self.busy=True; p=Gio.Subprocess.new(['grim','-t','ppm','-s','0.2','-g',f'0,40 {a}x{h//2-140}','-'],Gio.SubprocessFlags.STDOUT_PIPE|Gio.SubprocessFlags.STDERR_SILENCE); p.communicate_async(None,None,self.seen,t); return True
+    def seen(self,p,r,t):
+        self.busy=False
+        try: d=p.communicate_finish(r)[1].get_data()
+        except GLib.Error: return
+        if self.app is None or t!=self.t or not d: return
+        g=d[-(len(d)//3*3-60):][1::3]; m=max(set(g),key=g.count) if g else 0      # share of pixels that differ from the commonest shade
+        if g and sum(abs(x-m)>14 for x in g)>len(g)*.004: self.end()
+
+class Stats(Gtk.Button):
+    """processor, memory, battery, storage; tap for the full monitor"""
+    def __init__(self):
+        super().__init__(halign=Gtk.Align.START,valign=Gtk.Align.START,margin_top=14,margin_bottom=14); self.set_can_focus(False); self.get_style_context().add_class('stats'); self.set_size_request(-1,176)
+        g=Gtk.Grid(column_spacing=8,row_spacing=2); self.add(g); self.row={}; self.old=None
+        for n,k in enumerate(('CPU','RAM','Battery','Storage')):
+            a,b,c=Gtk.Label(label=k,xalign=0),Gtk.Label(xalign=1,hexpand=True),Gtk.LevelBar(max_value=100); c.set_size_request(196,5)
+            for o in(c.offsets if hasattr(c,'offsets') else ('low','high','full')): c.remove_offset_value(o)
+            b.get_style_context().add_class('val'); g.attach(a,0,n*2,1,1); g.attach(b,1,n*2,1,1); g.attach(c,0,n*2+1,2,1); self.row[k]=(b,c)
+        self.bat=next((d for d in glob.glob('/sys/class/power_supply/*') if self.rd(d+'/type')=='Battery'),None)
+    @staticmethod
+    def rd(f,d=''):
+        try: return open(f).read().strip()
+        except OSError: return d
+    def set(self,k,t,v): b,c=self.row[k]; b.set_text(t); c.set_value(max(0,min(100,v)))
+    def update(self):
+        v=list(map(int,self.rd('/proc/stat').splitlines()[0].split()[1:9])); t,idle=sum(v),v[3]+v[4]
+        if self.old and t>self.old[0]:
+            u=100*(1-(idle-self.old[1])/(t-self.old[0])); f=max([int(self.rd(x,'0')) for x in glob.glob('/sys/devices/system/cpu/cpu[0-9]*/cpufreq/scaling_cur_freq')]+[0]); self.set('CPU',f'{u:.0f}% · {f/1e6:.2f} GHz',u)
+        self.old=(t,idle); m={l.split(':')[0]:int(l.split()[1]) for l in self.rd('/proc/meminfo').splitlines()}; u=m['MemTotal']-m['MemAvailable']
+        self.set('RAM',f"{u/1048576:.1f} / {m['MemTotal']/1048576:.1f} GB",100*u/m['MemTotal'])
+        if self.bat:
+            r=lambda n:int(self.rd(f'{self.bat}/{n}','0') or 0); c=r('capacity'); w=abs(r('power_now') or r('current_now')*r('voltage_now')//1000000)/1e6; st=self.rd(self.bat+'/status')
+            self.set('Battery',f'{c}%'+(' · ' if st=='Full' else ' · +' if r('current_now')>0 else ' · −')+f'{w:.1f} W',c)
+        d=os.statvfs('/'); a,f=d.f_blocks*d.f_frsize/1e9,d.f_bavail*d.f_frsize/1e9; self.set('Storage',f'{f:.1f} GB free',100*(1-f/a))
+
+class Clock(Gtk.DrawingArea):
+    """a dial with the battery round its edge, the time, and the date"""
+    def __init__(self):
+        super().__init__(halign=Gtk.Align.CENTER,margin_top=14,margin_bottom=14); self.set_size_request(430,176); self.connect('draw',self.paint)
+    def paint(self,_,c):
+        n=GLib.DateTime.new_now_local(); w,h=self.get_allocated_width(),self.get_allocated_height(); r=h/2-12; x,y=h/2,h/2; T=2*math.pi
+        def text(t,px,py,size,rgb,font='Vazirmatn',bold=False):
+            l=self.create_pango_layout(t); l.set_font_description(Pango.FontDescription(f"{font} {'Bold ' if bold else ''}{size}px")); c.set_source_rgb(*rgb); c.move_to(px,py-l.get_pixel_size()[1]/2); PangoCairo.show_layout(c,l); return l.get_pixel_size()[0]
+        R=26; c.new_path()
+        for a,b,s in((w-R,R,-T/4),(w-R,h-R,0),(R,h-R,T/4),(R,R,T/2)): c.arc(a,b,R,s,s+T/4)
+        c.close_path(); c.set_source_rgba(.08,.10,.13,.72); c.fill()
+        c.arc(x,y,r-9,0,T); c.set_source_rgba(0,0,0,.35); c.fill()
+        c.set_line_width(5); c.set_line_cap(cairo.LineCap.ROUND); c.arc(x,y,r,0,T); c.set_source_rgba(1,1,1,.09); c.stroke()
+        b=int(Stats.rd(next(iter(d for d in glob.glob('/sys/class/power_supply/*') if Stats.rd(d+'/type')=='Battery'),'')+'/capacity','0') or 0)
+        c.arc(x,y,r,-T/4,-T/4+T*b/100); c.set_source_rgb(*((.09,.58,.82) if b>20 else (.92,.35,.30))); c.stroke()
+        for i in range(60):
+            a=T*i/60; k=i%5==0; c.set_line_width(2.4 if k else 1); c.set_source_rgba(1,1,1,.75 if k else .22); q=r-14; e=q-(9 if k else 4)
+            c.move_to(x+q*math.sin(a),y-q*math.cos(a)); c.line_to(x+e*math.sin(a),y-e*math.cos(a)); c.stroke()
+        H,M=n.get_hour(),n.get_minute()
+        for a,l,wd,rgb in((T*((H%12)+M/60)/12,r*.48,5.5,(.95,.97,1)),(T*M/60,r*.68,3.6,(.30,.76,1))):
+            c.set_line_width(wd); c.set_source_rgb(*rgb); c.move_to(x-7*math.sin(a),y+7*math.cos(a)); c.line_to(x+l*math.sin(a),y-l*math.cos(a)); c.stroke()
+        c.arc(x,y,5,0,T); c.set_source_rgb(.30,.76,1); c.fill(); c.arc(x,y,2,0,T); c.set_source_rgb(.05,.07,.1); c.fill()
+        q=h+14; text(n.format('%H:%M'),q,h*.38,62,(.96,.98,1),'Roboto Light'); text(n.format('%A, %e %B').replace('  ',' '),q,h*.71,18,(.30,.76,1))
+
+
+class Home(Gtk.Window):
+    """wallpaper, clock, all apps; hold an app to remove it"""
+    def __init__(self):
+        super().__init__(); self.set_app_paintable(True); self.get_style_context().add_class('home'); self.set_title('Home'); self.set_decorated(False); self.connect('delete-event',lambda *_: True)   # an ordinary window that is always there
+        self.pic=None; self.size=None; self.small=self.growing=False; self.wait=0; self.connect('draw',self.paint); self.connect('size-allocate',self.sized)
+        self.icons=Gio.Settings.new('org.gnome.desktop.interface'); self.wall=Gio.Settings.new('org.gnome.desktop.background')
+        self.wall.connect('changed',lambda *_: setattr(self,'size',None)); self.mon=Gio.AppInfoMonitor.get(); self.stale=True; self.mon.connect('changed',self.changed); self.late=0
+        self.face=Clock(); self.minute=None
+        self.top=Gtk.Box(halign=Gtk.Align.CENTER,spacing=16); self.v=Gtk.Box(orientation=Gtk.Orientation.VERTICAL); self.v.pack_start(self.top,False,False,0)
+        self.grid=Gtk.FlowBox(homogeneous=True,selection_mode=Gtk.SelectionMode.NONE,min_children_per_line=4,max_children_per_line=9,row_spacing=8,valign=Gtk.Align.START,margin=16)
+        sc=Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER); sc.add(self.grid); sc.get_child().set_shadow_type(Gtk.ShadowType.NONE); self.v.pack_start(sc,True,True,0); 
+        self.stats=Stats(); self.stats.connect('clicked',lambda b: self.launch(b,appinfo('io.missioncenter.MissionCenter')) if appinfo('io.missioncenter.MissionCenter') else None)
+        self.top.pack_start(self.stats,False,False,0); self.top.pack_start(self.face,False,False,0); self.add(self.v); self.v.show_all(); GLib.timeout_add_seconds(2,self.clock)
+    def changed(self,*_):
+        self.stale=True
+        if self.late: GLib.source_remove(self.late)
+        self.late=GLib.timeout_add(1200,self.again)      # installers touch the list many times
+    def again(self): self.late=0; self.fill(); return False
+    def clock(self):
+        if W.at_home() or self.minute is None:
+            self.stats.update(); m=GLib.DateTime.new_now_local().get_minute()
+            if m!=self.minute: self.minute=m; self.face.queue_draw()
+        return True
+    def tuck(self):
+        """behind an app that covers everything the home page shrinks to a dot: phoc draws hidden windows too, which made apps a third slower"""
+        self.wait=0; hid=not W.at_home() and any(2 in w['state'] and 0 in w['state'] for _,w in W.apps())
+        if hid and not self.small: self.small=True; self.v.hide(); self.unmaximize(); self.resize(1,1)
+        elif not hid: self.grow()
+        return False
+    def grow(self):
+        if self.small: self.small=False; self.growing=True; self.maximize(); GLib.timeout_add(500,self.full)
+    def full(self,*_):
+        if self.growing and not self.small: self.growing=False; self.v.show(); self.queue_draw()
+        return False
+    def sized(self,_,a):      # its content only comes back at full size, not squeezed for a moment
+        if self.growing and a.width>=600: GLib.idle_add(self.full)
+    def look(self):
+        if W.at_home() or not W.apps(): self.grow()
+        elif not self.small:
+            if self.wait: GLib.source_remove(self.wait)
+            self.wait=GLib.timeout_add(900,self.tuck)
+    def paint(self,_,cr):
+        if self.small or self.growing: return True
+        w,h=self.get_allocated_width(),self.get_allocated_height()
+        if self.size!=(w,h):
+            self.size=(w,h); self.pic=None
+            try:
+                p=GdkPixbuf.Pixbuf.new_from_file(GLib.filename_from_uri(self.wall.get_string('picture-uri-dark'))[0]); k=max(w/p.get_width(),h/p.get_height())
+                p=p.scale_simple(round(p.get_width()*k),round(p.get_height()*k),GdkPixbuf.InterpType.BILINEAR); self.pic=(p,(w-p.get_width())/2,(h-p.get_height())/2)
+            except GLib.Error as e: print(e,flush=True)
+        cr.set_source_rgb(.03,.05,.08); cr.paint()
+        if self.pic: Gdk.cairo_set_source_pixbuf(cr,*self.pic); cr.paint_with_alpha(.75)
+    def button(self,i):
+        b=Gtk.Button(); b.set_can_focus(False); x=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=8); b.add(x); b.get_accessible().set_name(i.get_display_name())
+        img=Gtk.Image.new_from_gicon(i.get_icon() or Gio.ThemedIcon.new('application-x-executable'),Gtk.IconSize.DIALOG); img.set_pixel_size(60); x.pack_start(img,False,False,0)
+        t=Gtk.Label(label=i.get_display_name(),ellipsize=Pango.EllipsizeMode.END,max_width_chars=11); t.get_style_context().add_class('name'); x.pack_start(t,False,False,0)
+        g=Gtk.GestureLongPress.new(b); g.set_propagation_phase(Gtk.PropagationPhase.CAPTURE); g.connect('pressed',lambda g,x,y: (g.set_state(Gtk.EventSequenceState.CLAIMED),ask.about(i))); b.hold=g
+        b.connect('clicked',lambda b: ask.get_visible() or self.launch(b,i)); return b
+    def fill(self):
+        self.stale=False
+        for c in self.grid.get_children(): c.destroy()
+        fav=favorites(); pos=lambda i: fav.index(i.get_id()) if i.get_id() in fav else 99
+        for i in sorted((i for i in Gio.AppInfo.get_all() if i.should_show()),key=lambda i:(pos(i),i.get_display_name().lower())): self.grid.add(self.button(i))
+        self.v.show_all()
+        if self.small or self.growing: self.v.hide()
+    def launch(self,b,i):
+        if i.get_id()=='q78-fast.desktop': fast.open(); return
+        for o,w in W.apps():
+            if (j:=appinfo(w['app'])) and j.get_id()==i.get_id(): W.activate(o); return
+        opening.begin(i); GLib.timeout_add_seconds(25,lambda: subprocess.Popen(['/usr/bin/q78-ready','learn',i.get_id()[:-8]]) and False)
+        if i.get_boolean('DBusActivatable'):      # asked over the bus directly: at once if it waits (q78-ready), else started as its own unit
+            try: i.launch([],None); return
+            except GLib.Error: pass
+        # its own unit, so that everything it starts can be ended with it
+        subprocess.Popen(['systemd-run','--user','--scope','--quiet','--collect',f"--unit=app-q78-{i.get_id()[:-8]}-{int(time.time())}",'gio','launch',i.get_filename()],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    def open(self):
+        if self.stale: self.fill()
+        self.grow(); self.minute=None; self.clock(); self.maximize(); self.show(); o=W.home(); o and W.activate(o)
+
+w=Gtk.Window(); w.get_style_context().add_class('bar'); L.init_for_window(w); L.set_namespace(w,'q78-navbar'); L.set_layer(w,L.Layer.OVERLAY)
+for e in(L.Edge.BOTTOM,L.Edge.LEFT,L.Edge.RIGHT): L.set_anchor(w,e,True)
+L.auto_exclusive_zone_enable(w); L.set_keyboard_mode(w,L.KeyboardMode.NONE)
+Gtk.StyleContext.add_provider_for_screen(w.get_screen(),css,Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION+1)
+w0=w; opening=Opening(); sheet=Sheet(); ask=Ask(); power=Power(); fast=Fast(); GLib.unix_signal_add(GLib.PRIORITY_DEFAULT,signal.SIGUSR2,lambda: fast.open() or True); GLib.timeout_add_seconds(8,lambda: subprocess.Popen(['/usr/bin/q78-ready']) and False); GLib.unix_signal_add(GLib.PRIORITY_DEFAULT,signal.SIGUSR1,power.toggle); home=Home(); vpn=Vpn(); W=Windows(lambda: (home.look(),sheet.get_visible() and sheet.fill()))
+def osk_down():
+    """Back with the keyboard up only puts the keyboard away."""
+    o=('sm.puri.OSK0','/sm/puri/OSK0')
+    try:
+        if not bus.call_sync(*o,'org.freedesktop.DBus.Properties','Get',GLib.Variant('(ss)',('sm.puri.OSK0','Visible')),None,Gio.DBusCallFlags.NO_AUTO_START,300,None).unpack()[0]: return False
+        bus.call_sync(*o,'sm.puri.OSK0','SetVisible',GLib.Variant('(b)',(False,)),None,Gio.DBusCallFlags.NO_AUTO_START,300,None); return True
+    except GLib.Error: return False
+def osk_toggle():
+    """The keyboard key: apps that never ask for the keyboard (X11 ones such as v2rayN) get it this way."""
+    o=('sm.puri.OSK0','/sm/puri/OSK0')
+    try:
+        v=bus.call_sync(*o,'org.freedesktop.DBus.Properties','Get',GLib.Variant('(ss)',('sm.puri.OSK0','Visible')),None,Gio.DBusCallFlags.NONE,500,None).unpack()[0]
+        bus.call_sync(*o,'sm.puri.OSK0','SetVisible',GLib.Variant('(b)',(not v,)),None,Gio.DBusCallFlags.NONE,500,None)
+    except GLib.Error: pass
+def tap(c):
+    opening.end()
+    if c=='k': return osk_toggle()
+    if c=='apps': return sheet.toggle()
+    if sheet.get_visible():
+        sheet.hide()
+        if c=='b': return
+    if c=='b' and osk_down(): return
+    if c=='home': return home.open()
+    if c=='s': return W.split()
+    if c=='b' and W.at_home(): return
+    send(c)
+box=Gtk.Box(homogeneous=True,halign=Gtk.Align.CENTER,spacing=36)
+# long press: Escape / close the app / full size
+for icon,cmd,tip,hold in(('go-previous-symbolic','b','Back','e'),('go-home-symbolic','home','Home',None),('view-app-grid-symbolic','apps','Open apps','x'),('view-dual-symbolic','s','Side by side','f'),('input-keyboard-symbolic','k','Keyboard',None)):
+    b=Gtk.Button.new_from_icon_name(icon,Gtk.IconSize.LARGE_TOOLBAR); b.set_can_focus(False); b.get_accessible().set_name(tip); b.held=False
+    def click(b,c=cmd):
+        if b.held: b.held=False
+        else: tap(c)
+    b.connect('clicked',click)
+    if hold:
+        g=Gtk.GestureLongPress.new(b); g.set_propagation_phase(Gtk.PropagationPhase.CAPTURE); b.g=g
+        def held(*_,c=hold,b=b): b.held=True; W.close_top() if c=='x' else send(c); GLib.timeout_add(1500,lambda: setattr(b,'held',False))
+        g.connect('pressed',held)
+    box.pack_start(b,True,True,0)
+w.add(box); w.show_all()
+def lock(c,s,p,i,n,a):
+    on=a.unpack()[0]; w.set_visible(not on)
+    if on: sheet.hide()
+bus=Gio.bus_get_sync(Gio.BusType.SESSION,None); bus.signal_subscribe(None,'org.gnome.ScreenSaver','ActiveChanged',None,None,0,lock)
+try: w.set_visible(not bus.call_sync('org.gnome.ScreenSaver','/org/gnome/ScreenSaver','org.gnome.ScreenSaver','GetActive',None,None,0,2000,None).unpack()[0])
+except GLib.Error as e: print(e,flush=True)
+signal.signal(signal.SIGINT,signal.SIG_DFL); home.open(); Gtk.main()

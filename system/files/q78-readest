@@ -1,0 +1,16 @@
+#!/usr/bin/python3 -I
+"""q78-readest : start Readest on this tablet. Its engine wants OpenGL ES 3, which the graphics chip lacks, so Mesa draws in software.
+The first start also puts in web dictionaries and translation to Persian; whatever is changed later in the app stays."""
+import json,os,sys
+d=os.path.expanduser('~/.config/com.bilingify.readest'); f=d+'/settings.json'; mark=d+'/.q78'
+if not os.path.exists(mark):
+    try: s=json.load(open(f))
+    except (OSError,ValueError): s={}
+    web=[('longman','Longman','https://www.ldoceonline.com/dictionary/%WORD%'),('oxford','Oxford',"https://www.oxfordlearnersdictionaries.com/search/english/?q=%WORD%"),
+         ('cambridge','Cambridge','https://dictionary.cambridge.org/dictionary/english/%WORD%')]
+    order=['builtin:wiktionary','web:builtin:merriam-webster']+['web:'+w[0] for w in web]+['builtin:wikipedia']
+    k=s.setdefault('dictionarySettings',{}); k.update(providerOrder=order,providerEnabled={o:True for o in order},webSearches=[dict(id='web:'+i,name=n,urlTemplate=u) for i,n,u in web])
+    s.setdefault('globalReadSettings',{}).update(translationProvider='google',translateTargetLang='FA')
+    s.update(telemetryEnabled=False,autoCheckUpdates=False); os.makedirs(d,exist_ok=True)
+    json.dump(s,open(f+'.new','w'),ensure_ascii=False); os.replace(f+'.new',f); open(mark,'w').close()
+os.environ.update(LIBGL_ALWAYS_SOFTWARE='1',GALLIUM_DRIVER='llvmpipe'); os.execvp('readest',['readest']+sys.argv[1:])

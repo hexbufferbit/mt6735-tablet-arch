@@ -1,0 +1,8 @@
+[terminal]
+vt = 1
+[initial_session]
+command = "env XDG_CURRENT_DESKTOP=Phosh:GNOME QT_QPA_PLATFORMTHEME=gtk3 phosh-session"
+user = "tablet"
+[default_session]
+command = "env XDG_CURRENT_DESKTOP=Phosh:GNOME QT_QPA_PLATFORMTHEME=gtk3 phosh-session"
+user = "tablet"

@@ -1,0 +1,5 @@
+#!/bin/bash
+# tools : put the test helpers into /tmp on the tablet (needed after every start)
+cd "$(dirname "$0")/tmp" && COPYFILE_DISABLE=1 tar c --no-xattrs * | ../t "tar x -m --no-same-owner -C /tmp"
+# left alone on its lock screen the test system goes to sleep after about a minute; its disk is this cable, so it never comes back
+../t 'systemctl -q mask --runtime sleep.target suspend.target' 2>/dev/null

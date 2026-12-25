@@ -1,0 +1,9 @@
+[Unit]
+Description=USB cable to the computer
+Before=systemd-networkd.service smb.service
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/q78-usb
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,2 @@
+# internal partitions are not removable drives
+SUBSYSTEM=="block", KERNEL=="mmcblk0*", ENV{UDISKS_IGNORE}="1"

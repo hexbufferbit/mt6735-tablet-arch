@@ -1,0 +1,5 @@
+#!/bin/sh
+# q78-smbpass : called by PAM when the tablet password changes, so that the file share keeps the same one
+[ "$PAM_USER" = tablet ] || exit 0
+read -r p; [ -n "$p" ] || exit 0
+printf "%s\n%s\n" "$p" "$p" | smbpasswd -s -a tablet >/dev/null 2>&1; exit 0

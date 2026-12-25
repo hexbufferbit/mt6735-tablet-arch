@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Fast apps
+Comment=Choose the apps that open at once
+Icon=preferences-system
+Exec=/usr/bin/true
+Categories=Settings;

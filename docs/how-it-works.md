@@ -1,0 +1,126 @@
+# How it works
+
+These are the working notes of the port, kept as they were written. Paths are those of the working tree; in this repository
+`mainline/k` is `kernel/`, `mainline/k/drv` is `kernel/drivers`, `mainline/k/dbg` is `kernel/debug`, `conn/port` is
+`kernel/connectivity`, `kup` is `kernel/build`, `a64` is `system/`, and `ssh`, `ssh/tmp`, `boot`, `usb` are under `tools/`.
+"The Mac" is the computer on the other end of the USB cable. Private folders named here (`private`, `conn/cal`, keys, backups)
+are not published.
+
+## Start-up
+The boot loader (LK) starts `boot` (p7): kernel + device tree + small start program (`mainline/k/init`) in one image. The start program
+shows the charging screen when needed, plays the Arch animation, then mounts the btrfs volume `q78arch` (p25+p23+p22+p24;
+subvolumes `@ @home @snapshots @log`). If there is none it asks the Mac for a disk over USB (`a64/serve.sh`): the test mode.
+
+## Folders
+| Folder | Content |
+|---|---|
+| `mainline/k` | device tree, own drivers (`drv/`), start program, kernel options |
+| `conn/port` | Wi-Fi/Bluetooth driver ported from the vendor's kernel |
+| `kup` | automatic port: `q78-kernel-update [VERSION]` -> signed package in `kup/out` |
+| `a64` | system image: `all.sh N` builds it, `files/` = configuration, `pkg/` = our packages, `install.sh` = installation |
+| `ssh` | access to a *test* system; the installed one accepts only `cable` (update and check, nothing else) |
+| `boot` | starting images from RAM; `good.img` is used by `recover.sh` |
+| `private`, `conn/cal`, `kup/kernel.key` | Wi-Fi networks, this tablet's radio calibration, signing key: never publish |
+
+## Our packages on the tablet
+`linux-q78` (kernel), `q78-tablet` (keys, rotation, bar/home, sound curve, restore points, `q78-check`), and packages made from the
+official builds: `brave-official`, `koreader-official`, `readest-official`, `v2rayn-official`. Telegram is the Flathub build.
+
+## Things that cost time to find
+- The display reads the picture through the **M4U clock**; switching it off gives a black panel while screenshots look fine.
+  `ssh/tmp/flow.py` reads from the display chip whether a picture is really sent.
+- The panel's red and blue are swapped; the light only changes with the next picture.
+- Bluetooth switches the radio on as it registers, so it must choose the link to the chip itself (`mtk_wcn_wmt_set_btif_hif`).
+- The boot loader hangs with current `fastboot`: use `mini_fastboot.py`. Never test kernels with `reboot recovery`.
+- **Watchdog and the restart loop (fixed in 7.4.0.23).** With an interrupt in its device-tree node, `mtk_wdt` runs the watchdog in two
+  stages: a warning after 5 s, a restart one stage later. On this board the warning never reaches the kernel; it stops all four cores at
+  once. The kernel feeds the watchdog every 5 s as well, so both raced, and in the busiest moment, 20 s after the start, the warning
+  sometimes won. `&toprgu { /delete-property/ interrupts; }` leaves one 10 s stage. To see it again on a test system with the old device
+  tree: `ssh/tmp/bark2.py 7 3` (7 s survives, 3 s freezes). Do not put the interrupt back.
+- To see what the cores did before a freeze: `mainline/k/dbg/q78-hb.c` (recorder in memory that survives the restart), read with
+  `ssh/tmp/keep.py`. `boot/starts.sh N` restarts the installed system N times and reports every freeze.
+- The Mac calls the cable network "inactive" for good if the tablet's side was not up when it asked. `q78-usb` therefore brings it up first
+  and then plugs itself in anew. If there is still no network: `ssh/tmp/inst.sh` installs packages from the test system instead.
+- **Cable after deep sleep (7.4.0.24 + q78-tablet 1.10).** Two causes. Sleep takes the USB block's power, so `mediatek.c` must set up the PHY
+  and the interrupt switches again (`mtk_musb_wake`, added by `mainline/k/dbg/patch.py`). And `umtprd` ends when the cable goes, which
+  unbinds the whole gadget: `q78-usb again` binds it anew. A silent cable does not mean the tablet is asleep: read the journal first.
+- **Cards over MTP.** `/run/media/tablet` itself lies in memory; offering it as "SD card" would lose what is copied to its top level.
+  `q78-cards` offers each mounted card instead. `usb/mtptest.py` (with the tools/mtk Python) writes, reads and deletes a test file.
+- Sleep test: `ssh/tmp/plant.sh N` (test system) puts N self-ending sleeps on the installed system, `plant.sh off` shows the notes and removes it.
+- **Charging sign.** The Mac's port gives about 800 mA; the tablet with full screen light takes about 1200 mA, so the battery can shrink on the
+  cable. From 7.4.0.25 the state is "Charging" whenever the cable is in (above 10 %); `ssh/c status` and the home widget show the real current.
+- `usb/mtp.py put Documents FILE...` copies files to the tablet and reads each one back.
+- `nvdata`, `nvram`, `protect1/2`, `proinfo` hold the IMEI and calibration: never write to them.
+
+## Installed on 2026-12-24
+`install.sh boot SHA256` wrote the kernel first and the tablet was started from it; only then `install.sh erase-android` erased Android and
+copied the system (21 minutes, every file under /usr compared by checksum). `./update-tablet.sh 7.4` was then run for real (4.5 minutes).
+To install again: `a64/all.sh N`, move `a64/new.img` to `a64/root.img`, `a64/serve.sh`, start with `boot/start-test-system.sh`, run
+`install.sh` on the tablet. An installed system starts from its own storage, so the disk of the Mac is only used when there is none.
+
+Not tried yet: `recover.sh`, `q78-rollback`, charging a completely empty battery, a wall charger's speed, a real VPN server, MTP on a real Windows or Linux computer.
+
+## Checks
+`q78-check` on the tablet lists everything that should be there; `./update-tablet.sh check` runs it from the Mac.
+
+## Fast apps (q78-ready)
+
+Measured on this tablet, an app's start time is almost all its own work (loading libraries, building the first window) on a 988 MHz
+A53; storage wait is under 10 % once files are cached, and the frequency governor makes no difference. So the gain is in not doing
+that work at the moment of the tap.
+
+- `a64/files/q78-ready` : `wait` kind runs the app as `app-q78ready-ID.service` with `--gapplication-service` (Brave:
+  `--no-startup-window`). `/usr/lib/q78/ready.so` (source `q78-ready.c`, preloaded) holds the app so it does not leave after 10 s, and
+  builds and drops one hidden GTK 4 window so style sheets, fonts and graphics are loaded. Only apps listed in
+  `/usr/share/q78/ready.wait` are run this way: each was tried (`ssh/tmp/lt3.py`). Tried and left out: Calculator, Papers, Evince,
+  Calendar, Mobile Settings, Iotas (no window from the waiting one), File Roller (shows a window while waiting).
+  Telegram waits with `flatpak run --no-a11y-bus org.telegram.desktop -startintray`: no window, no processor time, about 350 MB, and
+  a tap shows it in about 0.4 s over the bus (plain start: 6.5 s on a calm system; its audio and graphics set-up take most of that).
+  Without `--no-a11y-bus` it runs in its slower screen-reader mode.
+- `warm` kind: 25 s after an app is started the home page runs `q78-ready learn ID`, which keeps the list of program files the app
+  has mapped (Flatpak paths turned into this system's) in `~/.cache/q78/warm/ID`; after login they are read at idle priority.
+- Never started when less than size + 500 MB is available. Choice: `~/.config/q78/ready`, default `/usr/share/q78/ready.default`.
+- The home page (`q78-navbar`) starts D-Bus-activatable apps over the bus, so a waiting one answers; closing still stops the unit,
+  and `ExecStopPost` starts it waiting again. A unit still alive 3 s after stop is killed; a window that ignores close for 2.5 s
+  (and has no dialog open) has its app ended.
+- Measuring: `ssh/tmp/lt.py -- CMD` (plain start), `ssh/tmp/lt2.py BUS plain|warm CMD` (waiting). Do not run several at once on
+  the test system: three in parallel made it restart.
+
+## Battery level over a restart
+
+`drv/q78-battery.c` keeps the level in the upper byte of the clock chip's alarm-hour register and starts from it, so the percentage
+no longer jumps after a restart (was 77 → 89, now 92 → 92). Internal resistance used: 125 mΩ.
+
+## Building the tablet package
+
+`a64/pkg/make.sh VERSION [send]` builds and signs `q78-tablet`, and with `send` installs it over the cable.
+
+## Touch calibration
+
+The touch chip (silead gsl1688, raw grid 896 x 1664) reports a grid a little larger than the glass, and mainline has none of the vendor's correction. Measured on 2026-12-25 with 30 taps on crosses (`ssh/tmp/cal.py`, raw events with `ssh/tmp/evlog.py`): the glass spans raw x 15..871 and y 22..1661, so taps landed up to 16 px towards the middle/bottom. `files/61-q78-touch.rules` sets `LIBINPUT_CALIBRATION_MATRIX="1.0459 0 -0.0180 0 1.0150 -0.0136"`; a second 30 taps then had mean errors within 6 px. What is left is the chip's own scatter (about 5 to 15 px from tap to tap; the first sample of a touch can be 20 px off). libinput reads the matrix when the device appears, so a change needs a restart.
+
+## On-screen keyboard
+
+squeekboard reads layouts only from `~/.local/share/squeekboard/keyboards`, and colours only as GTK 3 user CSS, so `q78-tablet.install` copies `/usr/share/q78/keyboards/*` there and adds an `@import` of `/usr/share/q78/osk.css` to `~/.config/gtk-3.0/gtk.css`.
+- `files/keyboards/make.py` writes `us.yaml` and `ir.yaml` (16 units wide, 6 rows). Each is installed as `NAME.yaml` and `NAME_wide.yaml`, plain and under `terminal/`: on this screen squeekboard always asks for the `_wide` name.
+- A layout of ours named `us_wide` is found before squeekboard's own `number/us` and `pin/us`, so copies of those (`files/keyboards/number`, `pin`, from squeekboard 1.43.1) are installed under `number/` and `pin/` for every name.
+- Size: dconf `sm/puri/Squeekboard` `scale-in-vertical-screen-orientation=1.4`, `scale-in-horizontal-screen-orientation=1.3`.
+- CSS classes are the outline names (`sq_button.enter`, `.side`, `.fn` ...).
+- The Back button of `q78-navbar` first asks `sm.puri.OSK0` whether the keyboard is visible and, if so, only hides it.
+
+opencode comes from Arch `extra` as a dependency of `q78-tablet`.
+
+## Speaker level
+
+The speaker amplifier is fed from the MT6328 headphone stage. At the vendor's gain for it (step 9 = -1 dB, the driver's default) a full-scale signal overdrives the amplifier: with eight test tones from -18 to 0 dBFS (`ssh/tmp/steps.wav`, played with `aplay -D hw:0,0`, PipeWire stopped) the owner heard crackle from -4 dBFS up, and none at all with the gain 5 dB lower. `files/62-q78-sound.rules` therefore sets `Amplifier Gain Volume` to 4 (-6 dB) when the card appears; the limiter in `50-q78-speaker.conf` (ceiling -1 dBFS) stays as it was. The tablet has no capture device in this kernel, so this was judged by ear only.
+
+## The test system and sleep
+
+Left alone on its lock screen the test system goes to sleep after about a minute. Its disk is the USB cable, so it never wakes and the tablet restarts into the installed system (this was the "restarts by itself about 65 s after start" of earlier notes). `ssh/tools` now masks `sleep.target` and `suspend.target` for the run; after that it stayed up 100 s untouched.
+
+**32-bit playback is broken in `q78-audio`.** PipeWire picked S32_LE, and in that mode the output overflows above half of full scale (tones at -6 dBFS and louder came out wrecked, even with the lower amplifier gain; the same tones in S16_LE were clean, both straight to `hw:0,0` and through PipeWire at 100 %). This was the crackle "from the middle volume steps up" with music. `files/50-q78-format.conf` (a WirePlumber rule) fixes the speaker node to S16LE. The driver itself still offers S32_LE: take it out of `hw.formats`, or find the wrong bit in the 32-bit register values, at the next kernel build.
+
+X11 apps (v2rayN) never ask for the on-screen keyboard, so `q78-navbar` has a keyboard button that toggles `sm.puri.OSK0` `SetVisible`. `q78-tablet.install` now does `try-restart q78-navbar.service` for the user, so a new bar is in use without a restart of the tablet.
+
+### Clipboard
+On Wayland the copied text lives in the app that copied it; "Clear all" ends that app, and paste then gives nothing (seen as "Ctrl+V does not work" in v2rayN). `q78-clip.service` (user) runs `wl-clip-persist --clipboard regular`, which takes the text over at once. Checked: copy, end the copying program, paste into v2rayN's URL field with Ctrl, V on the on-screen keyboard. squeekboard's Ctrl/Alt/Super are switches: they stay on until tapped again.

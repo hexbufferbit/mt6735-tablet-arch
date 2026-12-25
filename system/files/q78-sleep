@@ -1,0 +1,22 @@
+#!/bin/bash
+# /usr/lib/systemd/system-sleep/q78-sleep : before real sleep the Wi-Fi/Bluetooth chip is switched off cleanly (it would keep the
+# memory's clocks running, and its driver refuses to sleep while it is on); afterwards it is brought back as it was.
+S=/run/q78-sleep; bt(){ for h in /sys/class/rfkill/rfkill*; do [ "$(cat $h/type 2>/dev/null)" = bluetooth ] && echo $1 > $h/soft; done; }
+case $1 in
+pre)	mkdir -p $S; rm -f $S/*
+	# right after switching on the chip is still starting; stopping it half-way leaves it unusable
+	for i in $(seq 40); do [ -d /sys/class/net/wlan0 ] && [ "$(systemctl is-active systemd-modules-load)" != activating ] && break; [ "$(cut -d. -f1 /proc/uptime)" -gt 60 ] && break; sleep .5; done
+	systemctl -q is-active bluetooth && { touch $S/bt; timeout 3 bluetoothctl show 2>/dev/null | grep -q 'Powered: yes' && touch $S/on; systemctl stop bluetooth; }
+	bt 1; ip link set wlan0 down 2>/dev/null; for i in 1 2 3 4 5 6; do rmmod wlan_gen2 2>/dev/null; [ -d /sys/module/wlan_gen2 ] || break; sleep .5; done; sleep .5
+	# only the power key wakes the tablet: no alarm clock, no charger messages
+	for w in /sys/class/rtc/rtc*/device/power/wakeup /sys/class/power_supply/*/power/wakeup; do [ -w $w ] && echo disabled > $w; done
+	echo deep > /sys/power/mem_sleep; echo 0 > /sys/power/pm_async ;;
+post)	[ -p /run/q78-cmd ] && echo -n w > /run/q78-cmd
+	# in a unit of its own: what is still running when "sleep" ends would be ended with it
+	systemd-run -q --no-block --collect --unit=q78-wake "$0" wake ;;
+wake)	sleep 1; [ "$(cat /sys/class/udc/*/state)" = configured ] || /usr/bin/q78-usb again &
+	modprobe wlan_gen2; [ -e $S/bt ] || exit 0
+	bt 0; systemctl start bluetooth; [ -e $S/on ] || exit 0
+	for i in $(seq 12); do timeout 4 bluetoothctl power on 2>/dev/null | grep -q succeeded && break; sleep 1; bt 0; done ;;
+esac
+exit 0

@@ -1,0 +1,148 @@
+# Q78 keyboard (ir); written by make.py, change it there
+---
+outlines:
+    default: { width: 50, height: 46 }
+    fn: { width: 57.1429, height: 46 }
+    wide15: { width: 75, height: 46 }
+    wide175: { width: 87.5, height: 46 }
+    wide2: { width: 100, height: 46 }
+    enter: { width: 112.5, height: 46 }
+    wide3: { width: 150, height: 46 }
+    space: { width: 325, height: 46 }
+    side: { width: 50, height: 46 }
+views:
+    base:
+        - "Esc F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 F11 F12 Ins"
+        - "` ۱ ۲ ۳ ۴ ۵ ۶ ۷ ۸ ۹ ۰ - = BackSpace Home"
+        - "Tab ض ص ث ق ف غ ع ه خ ح ج چ \\ PgUp"
+        - "Caps ش س ی ب ل ا ت ن م ک گ Return PgDn"
+        - "Shift ظ ط ز ر ذ د پ و . / ↑ Menu End"
+        - "Ctrl Super Alt preferences space ← ↓ → Del"
+    upper:
+        - "Esc F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 F11 F12 Ins"
+        - "÷ ! ٬ ٫ ﷼ ٪ × ، * ) ( ـ + BackSpace Home"
+        - "Tab ْ ٌ ٍ ً ُ ِ َ ّ ] [ } { | PgUp"
+        - "Caps ؤ ئ ي إ أ آ ة » « : ؛ Return PgDn"
+        - "Shift ك ٓ ژ ٰ zwnj ٔ ء > < ؟ ↑ Menu End"
+        - "Ctrl Super Alt preferences space ← ↓ → Del"
+buttons:
+    "F1":
+        outline: "fn"
+        keysym: "F1"
+    "F2":
+        outline: "fn"
+        keysym: "F2"
+    "F3":
+        outline: "fn"
+        keysym: "F3"
+    "F4":
+        outline: "fn"
+        keysym: "F4"
+    "F5":
+        outline: "fn"
+        keysym: "F5"
+    "F6":
+        outline: "fn"
+        keysym: "F6"
+    "F7":
+        outline: "fn"
+        keysym: "F7"
+    "F8":
+        outline: "fn"
+        keysym: "F8"
+    "F9":
+        outline: "fn"
+        keysym: "F9"
+    "F10":
+        outline: "fn"
+        keysym: "F10"
+    "F11":
+        outline: "fn"
+        keysym: "F11"
+    "F12":
+        outline: "fn"
+        keysym: "F12"
+    "Esc":
+        outline: "fn"
+        keysym: "Escape"
+    "Ins":
+        outline: "fn"
+        keysym: "Insert"
+    "BackSpace":
+        outline: "wide2"
+        label: "Backspace"
+        action: "erase"
+    "Tab":
+        outline: "wide15"
+        keysym: "Tab"
+    "\\":
+        outline: "wide15"
+    "|":
+        outline: "wide15"
+    Caps:
+        outline: "wide175"
+        label: "Caps"
+        action:
+            locking:
+                lock_view: "upper"
+                unlock_view: "base"
+    Shift:
+        outline: "wide3"
+        label: "Shift"
+        action:
+            locking:
+                lock_view: "upper"
+                unlock_view: "base"
+    "Return":
+        outline: "enter"
+        label: "Enter"
+        keysym: "Return"
+    "Ctrl":
+        outline: "wide15"
+        modifier: "Control"
+        label: "Ctrl"
+    "Super":
+        outline: "wide15"
+        modifier: "Mod4"
+        label: "Super"
+    "Alt":
+        outline: "wide15"
+        modifier: "Alt"
+        label: "Alt"
+    "preferences":
+        outline: "side"
+        action: "show_prefs"
+        icon: "keyboard-mode-symbolic"
+    "space":
+        outline: "space"
+        text: " "
+        label: "Space"
+    "↑":
+        keysym: "Up"
+    "↓":
+        keysym: "Down"
+    "←":
+        keysym: "Left"
+    "→":
+        keysym: "Right"
+    "Home":
+        outline: "side"
+        keysym: "Home"
+    "End":
+        outline: "side"
+        keysym: "End"
+    "Del":
+        outline: "side"
+        keysym: "Delete"
+    "PgUp":
+        outline: "side"
+        keysym: "Page_Up"
+    "PgDn":
+        outline: "side"
+        keysym: "Page_Down"
+    "Menu":
+        keysym: "Menu"
+        label: "☰"
+    "zwnj":
+        label: "ZWNJ"
+        text: "‌"

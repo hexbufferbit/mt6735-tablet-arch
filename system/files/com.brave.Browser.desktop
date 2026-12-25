@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Brave
+GenericName=Web Browser
+Exec=brave %U
+Icon=brave
+Categories=Network;WebBrowser;
+MimeType=text/html;x-scheme-handler/http;x-scheme-handler/https;
+StartupNotify=true
+X-Purism-FormFactor=Workstation;Mobile;

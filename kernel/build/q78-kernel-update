@@ -1,0 +1,17 @@
+#!/bin/bash
+# q78-kernel-update [VERSION] : newest stable public kernel + the tablet's drivers -> signed package in kup/out, which the tablet fetches.
+# Stops, and changes nothing for the tablet, if the drivers no longer fit or the build misses a needed option.
+set -o pipefail; cd "$(dirname "$0")"; mkdir -p out; H=$(cd .. && pwd)
+V=$1; [ -n "$V" ] || V=$(curl -sf -m 30 https://www.kernel.org/releases.json | python3 -I -c "import json,sys; print(json.load(sys.stdin)['latest_stable']['version'])") || { echo "kernel.org is not reachable"; exit 1; }
+[[ $V =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || { echo "odd version: $V"; exit 1; }
+N=$(cat out/buildno 2>/dev/null || echo 10); [ -z "$1" ] && grep -qE "linux-q78-$V(\.0)?\.[0-9]+-1-" out/latest 2>/dev/null && { echo "$V is already built"; exit 0; }
+T=linux-$V.tar.xz; U=https://cdn.kernel.org/pub/linux/kernel/v${V%%.*}.x
+S=$(curl -sf -m 30 $U/sha256sums.asc | awk -v t=$T '$2==t{print $1}'); [ ${#S} = 64 ] || { echo "no checksum for $T"; exit 1; }
+[ "$(shasum -a 256 $T 2>/dev/null | cut -c1-64)" = "$S" ] || { curl -sfL -m 900 -o $T $U/$T; [ "$(shasum -a 256 $T | cut -c1-64)" = "$S" ] || { rm -f $T; echo "download is damaged"; exit 1; }; }
+docker run --rm -e RW=1 -v q78src:/old:ro -v q78k-auto:/s -v "$H/mainline":/m0:ro -v q78m-auto:/m -v "$H/conn":/c -v "$PWD":/u q78-kbuild3 bash -c "rm -rf /m/k; cp -r /m0/k /m/; bash /u/port.sh $V && cd /m/k && python3 -I zdbg.py out/mt6735m-newos-q78-smp.dtb out/auto out/smp.bin >/dev/null && rm -rf /u/auto && mkdir -p /u/auto && cp -r out/auto out/modules /u/auto/" > auto.log 2>&1 || { grep -E -A6 "HUMAN|rror:|MISSING" auto.log | head -20; echo "kernel $V does not fit yet; the tablet keeps its present one"; exit 1; }
+(cd ../boot && python3 -I mk64.py ../kup/auto/auto ../kup/auto/boot.img) || exit 1
+[ "$(stat -f %z auto/boot.img)" -le 16777216 ] || { echo "too large for the boot partition"; exit 1; }
+N=$((N+1)); P=linux-q78-$V.$N-1-aarch64.pkg.tar.zst
+docker run --rm -v "$H":/h -e V=$V -e N=$N q78-kbuild3 bash -c 'set -e; install -m755 /h/a64/pkg/q78-mkpkg /usr/bin/; mkdir -p /b; sed "s|O=/h/mainline/k/out|O=/h/kup/auto|" /h/a64/pkg/build-kernel.sh > /b/k.sh; apt-get install -y -qq zstd >/dev/null 2>&1 || true; bash /b/k.sh /h/kup/out /h/kup/auto/boot.img $N' || exit 1
+P=$(cd out && ls linux-q78-$V*.$N-1-aarch64.pkg.tar.zst 2>/dev/null | head -1); [ -n "$P" ] || { echo "no package came out"; exit 1; }   # 7.4 calls itself 7.4.0
+rm -f out/$P.sig; ssh-keygen -q -Y sign -f kernel.key -n q78 out/$P 2>/dev/null; [ -s out/$P.sig ] || { echo "signing failed"; exit 1; }; echo $P > out/latest.new; mv out/latest.new out/latest; echo $N > out/buildno; ls -t out/linux-q78-*.zst | tail -n +4 | while read -r f; do rm -f "$f" "$f.sig"; done; echo "READY $P"

@@ -1,0 +1,8 @@
+[Unit]
+Description=Memory cards on the computer at the other end of the cable
+BindsTo=q78-mtp.service
+After=q78-mtp.service
+[Service]
+ExecStart=/usr/bin/q78-cards
+Restart=on-failure
+RestartSec=2

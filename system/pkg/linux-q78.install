@@ -1,0 +1,2 @@
+post_install() { depmod "$(cat /usr/lib/q78/kernel-version)"; q78-flash-kernel; }
+post_upgrade() { post_install; }

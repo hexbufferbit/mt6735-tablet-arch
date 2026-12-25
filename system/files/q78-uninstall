@@ -1,0 +1,17 @@
+#!/bin/bash
+# q78-uninstall check|remove DESKTOP-FILE : the app behind an icon on the home page. "check" says why it cannot be removed, or prints what else would go.
+export LC_ALL=C; f=$(readlink -f -- "$2"); no(){ echo "$1"; exit 1; }
+[[ $f == *.desktop && -f $f ]] || no "This app is no longer there."
+if [[ $f == */flatpak/* ]]; then
+	a=$(basename "$f" .desktop); flatpak info "$a" >/dev/null 2>&1 || a=$(sed -n 's/^X-Flatpak=//p' "$f" | head -1); [ -n "$a" ] || no "Unknown app."
+	[ "$1" = check ] && exit 0
+	flatpak uninstall --system -y --noninteractive "$a" 2>&1 | tail -1; exit "${PIPESTATUS[0]}"
+fi
+p=$(pacman -Qqo "$f" 2>/dev/null) || {
+	[ "$1" = check ] && { [[ $f == /home/* ]] && exit 0; no "This app did not come from a package."; }
+	u=$(getent passwd "${PKEXEC_UID:-x}" | cut -d: -f6); [ -n "$u" ] && [[ $f == "$u"/.local/share/applications/* ]] && rm -f -- "$f" && exit 0; no "Not removed."; }
+case $p in gnome-control-center|phosh*|phoc|nautilus|squeekboard|q78-tablet) no "$(sed -n 's/^Name=//p' "$f" | head -1) is part of the system and stays.";; esac
+l=$(pacman -Rs --print --print-format %n "$p" 2>&1) || { r=$(pacman -Qi "$p" | sed -n 's/^Required By *: //p'); no "The system needs this app (${r:-other packages}), so it stays."; }
+if [ "$1" = check ]; then n=$(grep -vxc "$p" <<< "$l"); [ "$n" -gt 0 ] && echo "$n parts only it used"; exit 0; fi
+[ "$(id -u)" = 0 ] || no "Not allowed."
+o=$(pacman -Rs --noconfirm "$p" 2>&1); r=$?; [ $r = 0 ] || grep -m1 error <<< "$o"; exit $r

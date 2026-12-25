@@ -1,0 +1,223 @@
+# Q78 keyboard (us); written by make.py, change it there
+---
+outlines:
+    default: { width: 50, height: 46 }
+    fn: { width: 57.1429, height: 46 }
+    wide15: { width: 75, height: 46 }
+    wide175: { width: 87.5, height: 46 }
+    wide2: { width: 100, height: 46 }
+    enter: { width: 112.5, height: 46 }
+    wide3: { width: 150, height: 46 }
+    space: { width: 325, height: 46 }
+    side: { width: 50, height: 46 }
+views:
+    base:
+        - "Esc F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 F11 F12 Ins"
+        - "` 1 2 3 4 5 6 7 8 9 0 - = BackSpace Home"
+        - "Tab q w e r t y u i o p [ ] \\ PgUp"
+        - "Caps a s d f g h j k l ; ' Return PgDn"
+        - "Shift z x c v b n m , . / ↑ Menu End"
+        - "Ctrl Super Alt preferences space ← ↓ → Del"
+    upper:
+        - "Esc F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 F11 F12 Ins"
+        - "~ ! @ # $ % ^ & * ( ) _ + BackSpace Home"
+        - "Tab Q W E R T Y U I O P { } | PgUp"
+        - "Caps A S D F G H J K L : \" Return PgDn"
+        - "Shift Z X C V B N M < > ? ↑ Menu End"
+        - "Ctrl Super Alt preferences space ← ↓ → Del"
+buttons:
+    "F1":
+        outline: "fn"
+        keysym: "F1"
+    "F2":
+        outline: "fn"
+        keysym: "F2"
+    "F3":
+        outline: "fn"
+        keysym: "F3"
+    "F4":
+        outline: "fn"
+        keysym: "F4"
+    "F5":
+        outline: "fn"
+        keysym: "F5"
+    "F6":
+        outline: "fn"
+        keysym: "F6"
+    "F7":
+        outline: "fn"
+        keysym: "F7"
+    "F8":
+        outline: "fn"
+        keysym: "F8"
+    "F9":
+        outline: "fn"
+        keysym: "F9"
+    "F10":
+        outline: "fn"
+        keysym: "F10"
+    "F11":
+        outline: "fn"
+        keysym: "F11"
+    "F12":
+        outline: "fn"
+        keysym: "F12"
+    "Esc":
+        outline: "fn"
+        keysym: "Escape"
+    "Ins":
+        outline: "fn"
+        keysym: "Insert"
+    "BackSpace":
+        outline: "wide2"
+        label: "Backspace"
+        action: "erase"
+    "Tab":
+        outline: "wide15"
+        keysym: "Tab"
+    "\\":
+        outline: "wide15"
+    "|":
+        outline: "wide15"
+    Caps:
+        outline: "wide175"
+        label: "Caps"
+        action:
+            locking:
+                lock_view: "upper"
+                unlock_view: "base"
+    Shift:
+        outline: "wide3"
+        label: "Shift"
+        action:
+            locking:
+                lock_view: "upper"
+                unlock_view: "base"
+    "Return":
+        outline: "enter"
+        label: "Enter"
+        keysym: "Return"
+    "Ctrl":
+        outline: "wide15"
+        modifier: "Control"
+        label: "Ctrl"
+    "Super":
+        outline: "wide15"
+        modifier: "Mod4"
+        label: "Super"
+    "Alt":
+        outline: "wide15"
+        modifier: "Alt"
+        label: "Alt"
+    "preferences":
+        outline: "side"
+        action: "show_prefs"
+        icon: "keyboard-mode-symbolic"
+    "space":
+        outline: "space"
+        text: " "
+        label: "Space"
+    "↑":
+        keysym: "Up"
+    "↓":
+        keysym: "Down"
+    "←":
+        keysym: "Left"
+    "→":
+        keysym: "Right"
+    "Home":
+        outline: "side"
+        keysym: "Home"
+    "End":
+        outline: "side"
+        keysym: "End"
+    "Del":
+        outline: "side"
+        keysym: "Delete"
+    "PgUp":
+        outline: "side"
+        keysym: "Page_Up"
+    "PgDn":
+        outline: "side"
+        keysym: "Page_Down"
+    "Menu":
+        keysym: "Menu"
+        label: "☰"
+    "a":
+        label: "A"
+        text: "a"
+    "b":
+        label: "B"
+        text: "b"
+    "c":
+        label: "C"
+        text: "c"
+    "d":
+        label: "D"
+        text: "d"
+    "e":
+        label: "E"
+        text: "e"
+    "f":
+        label: "F"
+        text: "f"
+    "g":
+        label: "G"
+        text: "g"
+    "h":
+        label: "H"
+        text: "h"
+    "i":
+        label: "I"
+        text: "i"
+    "j":
+        label: "J"
+        text: "j"
+    "k":
+        label: "K"
+        text: "k"
+    "l":
+        label: "L"
+        text: "l"
+    "m":
+        label: "M"
+        text: "m"
+    "n":
+        label: "N"
+        text: "n"
+    "o":
+        label: "O"
+        text: "o"
+    "p":
+        label: "P"
+        text: "p"
+    "q":
+        label: "Q"
+        text: "q"
+    "r":
+        label: "R"
+        text: "r"
+    "s":
+        label: "S"
+        text: "s"
+    "t":
+        label: "T"
+        text: "t"
+    "u":
+        label: "U"
+        text: "u"
+    "v":
+        label: "V"
+        text: "v"
+    "w":
+        label: "W"
+        text: "w"
+    "x":
+        label: "X"
+        text: "x"
+    "y":
+        label: "Y"
+        text: "y"
+    "z":
+        label: "Z"
+        text: "z"

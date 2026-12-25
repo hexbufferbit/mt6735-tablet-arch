@@ -1,0 +1,2 @@
+# the touch chip's grid is a little larger than the glass: measured with 60 taps on crosses (docs/HOW-IT-WORKS.md)
+ACTION!="remove", KERNEL=="event*", ATTRS{name}=="silead_ts", ENV{LIBINPUT_CALIBRATION_MATRIX}="1.0459 0 -0.0180 0 1.0150 -0.0136"

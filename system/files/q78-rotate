@@ -1,0 +1,65 @@
+#!/usr/bin/python3
+"""q78-rotate : when automatic rotation is off and the tablet is turned, show a small round button in the corner for a few
+seconds; tapping it turns the picture. With automatic rotation on (top bar), the shell does it all and this stays hidden."""
+import glob,os,re,signal,subprocess,sys
+import gi
+gi.require_version('Gtk','3.0'); gi.require_version('GtkLayerShell','0.1')
+from gi.repository import Gio,GLib,Gtk,GtkLayerShell as L
+SHOW=3  # seconds
+WANT={'normal':'normal','left-up':'90','bottom-up':'180','right-up':'270'}   # how the tablet is held -> picture
+css=Gtk.CssProvider(); css.load_from_data(b'''window{background:transparent} button{min-width:44px;min-height:44px;padding:0;border-radius:99px;border:none;
+ background:#1793d1;color:#fff;box-shadow:0 1px 6px rgba(0,0,0,.5);-gtk-icon-shadow:none;transition:opacity .25s}''')
+lock=Gio.Settings.new('org.gnome.settings-daemon.peripherals.touchscreen')
+def screen():
+    o=subprocess.run(['wlr-randr'],capture_output=True,text=True).stdout
+    return o.split(' ',1)[0], (re.search(r'Transform: (\S+)',o) or [0,'normal'])[1]
+class Hint:
+    def __init__(s):
+        s.want=None; s.t=0; w=s.w=Gtk.Window(); L.init_for_window(w); L.set_namespace(w,'q78-rotate'); L.set_layer(w,L.Layer.OVERLAY)
+        for e in(L.Edge.BOTTOM,L.Edge.RIGHT): L.set_anchor(w,e,True); L.set_margin(w,e,28)
+        b=Gtk.Button.new_from_icon_name('object-rotate-right-symbolic',Gtk.IconSize.LARGE_TOOLBAR); b.connect('clicked',s.turn); w.add(b); b.show()
+        Gtk.StyleContext.add_provider_for_screen(w.get_screen(),css,Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+    def hide(s): s.w.hide(); s.t and GLib.source_remove(s.t); s.t=0; return False
+    def held(s,o):
+        want=WANT.get(o)
+        if not want: return
+        s.hide()
+        if not lock.get_boolean('orientation-lock') or screen()[1]==want: return
+        s.want=want; s.w.show(); s.t=GLib.timeout_add_seconds(SHOW,s.gone)
+    def gone(s): s.t=0; s.w.hide(); return False
+    def turn(s,*_): s.hide(); subprocess.run(['wlr-randr','--output',screen()[0],'--transform',s.want])
+# the shell turns "every app fills the screen" back on when no keyboard is attached; this tablet wants windows too
+win=Gio.Settings.new('sm.puri.phoc'); free=lambda *_: win.get_boolean('auto-maximize') and win.set_boolean('auto-maximize',False); win.connect('changed::auto-maximize',free); free()
+h=Hint()
+# The sensor service reports a turn only when the tablet stands almost upright. A tablet read in the hand leans much less,
+# so look at the sensor itself: 20 degrees of lean is enough, twice in a row, with one direction clearly winning.
+DEV=next((os.path.dirname(f) for f in glob.glob('/sys/bus/iio/devices/*/name') if open(f).read().startswith('msa311')),None)
+last=None; seen=None; still=None
+FD=[os.open(f'{DEV}/in_accel_{c}_raw',os.O_RDONLY) for c in 'yx'] if DEV else []   # the chip sits a quarter turn round on this board
+BL=[os.open(f,os.O_RDONLY) for f in glob.glob('/sys/class/backlight/*/bl_power')]
+rd=lambda f: int(os.pread(f,16,0))
+def look():
+    """runs 5 times a second, only while automatic rotation is off; z is read only after the tablet has moved"""
+    global last,seen,still
+    if any(rd(f) for f in BL): last=seen=still=None; return True
+    try:
+        x,y=rd(FD[0]),rd(FD[1])
+        if still and abs(x-still[0])<8 and abs(y-still[1])<8 and seen==last: return True
+        z=int(open(f'{DEV}/in_accel_z_raw').read())
+    except (OSError,ValueError): return True
+    still=(x,y)
+    g=(x*x+y*y+z*z)**.5 or 1; big,small=max(abs(x),abs(y)),min(abs(x),abs(y))
+    if not 90<g<170 or big<.34*g or big<1.6*small: return True     # flat, moving, or in between
+    now=('right-up' if x<0 else 'left-up') if abs(x)>abs(y) else ('normal' if y<0 else 'bottom-up')
+    if now==seen and now!=last: last=now; h.held(now)
+    seen=now; return True
+tick=0
+def arm(*_):
+    global tick,last,seen,still
+    want=bool(DEV) and lock.get_boolean('orientation-lock'); last=seen=still=None
+    if want and not tick: tick=GLib.timeout_add(200,look)
+    elif tick and not want: GLib.source_remove(tick); tick=0; h.hide()
+lock.connect('changed::orientation-lock',arm); arm()
+signal.signal(signal.SIGINT,signal.SIG_DFL)
+if len(sys.argv)>1: GLib.timeout_add(500,lambda: h.held(sys.argv[1]) and False)   # q78-rotate left-up : try the button
+Gtk.main()

@@ -1,0 +1,8 @@
+[Unit]
+Description=Create the package signing keyring
+ConditionPathExists=!/var/lib/q78/ready
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/q78-firstboot
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,10 @@
+#!/bin/bash
+# q78-cards : every memory card that is mounted appears as a storage of its own on the computer at the other end of the cable, and
+# disappears with the card. (The folder the cards are mounted in lies in memory: files copied there would be gone after a restart.)
+B=/run/media/tablet; declare -A have; tell(){ /usr/bin/umtprd "-cmd:$1" >/dev/null 2>&1; }
+look(){ local p d n t; declare -A now=()
+	while read -r p; do p=$(printf %b "$p"); case $p in $B/?*) now[$p]=1 ;; esac; done < <(findmnt -rno TARGET)
+	for p in "${!have[@]}"; do [ -n "${now[$p]}" ] || { tell "rmstorage:${have[$p]}"; unset "have[$p]"; }; done
+	for p in "${!now[@]}"; do [ -z "${have[$p]}" ] || continue; n="SD card"; [ ${#have[@]} -eq 0 ] || n="SD card $((${#have[@]}+1))"
+		tell "addstorage:\"$p\" \"$n\" \"rw,uid=1000,gid=1000,removable\"" && have[$p]=$n; done; }
+sleep 1; { echo; exec findmnt --poll -rno ACTION; } | while read -r _; do sleep .5; look; done

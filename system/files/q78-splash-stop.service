@@ -1,0 +1,8 @@
+[Unit]
+Description=End of the start animation
+After=greetd.service
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c "for i in $(seq 60); do pgrep -x phosh >/dev/null && break; sleep .5; done; sleep 4; pkill -x q78-splash || true"
+[Install]
+WantedBy=graphical.target

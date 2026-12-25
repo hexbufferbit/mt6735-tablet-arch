@@ -1,0 +1,11 @@
+[Trigger]
+Operation = Upgrade
+Operation = Install
+Operation = Remove
+Type = Package
+Target = *
+[Action]
+Description = Saving a restore point...
+When = PreTransaction
+Exec = /usr/bin/q78-snapshot
+AbortOnFail

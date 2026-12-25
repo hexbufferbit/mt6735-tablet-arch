@@ -1,0 +1,2 @@
+# the motion sensor sits a quarter turn round on the board
+SUBSYSTEM=="iio", ATTR{name}=="msa311*", ENV{ACCEL_MOUNT_MATRIX}="0, 1, 0; 1, 0, 0; 0, 0, 1"

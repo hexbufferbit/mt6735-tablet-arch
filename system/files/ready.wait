@@ -1,0 +1,11 @@
+com.brave.Browser /usr/bin/brave --no-startup-window
+org.gnome.Nautilus /usr/bin/nautilus --gapplication-service
+org.gnome.Settings /usr/bin/gnome-control-center --gapplication-service
+org.gnome.TextEditor /usr/bin/gnome-text-editor --gapplication-service
+org.gnome.Console /usr/bin/kgx --gapplication-service
+org.gnome.clocks /usr/bin/gnome-clocks --gapplication-service
+org.gnome.Loupe /usr/bin/loupe --gapplication-service
+org.gnome.PowerStats /usr/bin/gnome-power-statistics --gapplication-service
+io.missioncenter.MissionCenter /usr/bin/missioncenter --gapplication-service
+com.github.flxzt.rnote /usr/bin/rnote --gapplication-service
+org.telegram.desktop /usr/bin/flatpak run --no-a11y-bus org.telegram.desktop -startintray

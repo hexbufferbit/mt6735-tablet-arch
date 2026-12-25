@@ -1,0 +1,72 @@
+#!/usr/bin/python3 -I
+"""q78-apps [refresh] : look for new official releases of Brave, KOReader, Readest and v2rayN, and for a new
+kernel built by the Mac (address in /etc/q78-mac, for example mac.local:8778), and put them in the local
+[q78] repository, so that the next `pacman -Syu` installs them. Downloads are checked against the sha256 GitHub publishes."""
+import glob,hashlib,json,os,re,shutil,subprocess,sys,tempfile,urllib.request
+REPO=os.environ.get('Q78_REPO','/var/lib/q78/repo'); DL=os.environ.get('Q78_DL'); SHARE='/usr/share/q78/apps'
+APPS={'brave-official':('brave/brave-browser',r'brave-browser-[\d.]+-linux-arm64\.zip'),
+      'koreader-official':('koreader/koreader',r'koreader[_-].*arm64\.deb'),
+      'v2rayn-official':('2dust/v2rayN',r'v2rayN-linux-arm64\.deb'),
+      'readest-official':('readest/readest',r'Readest_[\d.]+_arm64\.deb')}
+run=lambda *a,**k: subprocess.run(a,check=True,**k)
+def deb(f,d):
+    t=tempfile.mkdtemp(dir=os.path.dirname(d)); run('bsdtar','-xf',f,'-C',t); run('bsdtar','-xpf',glob.glob(t+'/data.tar*')[0],'-C',d); shutil.rmtree(t)
+def build(name,ver,f):
+    w=tempfile.mkdtemp(dir='/var/tmp',prefix='q78-'); d=w+'/root'; os.mkdir(d); os.chmod(d,0o755)
+    dep=[]
+    if name=='brave-official':
+        os.makedirs(d+'/opt/brave'); os.makedirs(d+'/usr/bin'); os.makedirs(d+'/usr/share/applications'); run('bsdtar','-xf',f,'-C',d+'/opt/brave'); run('chmod','-R','u+rwX,go+rX',d+'/opt/brave'); os.chmod(d+'/opt/brave/chrome-sandbox',0o4755)
+        run('install','-m755',SHARE+'/brave',d+'/usr/bin/brave'); run('install','-m644',SHARE+'/com.brave.Browser.desktop',d+'/usr/share/applications/')
+        for s in(16,32,64,128,256):
+            p=f'{d}/usr/share/icons/hicolor/{s}x{s}/apps'; os.makedirs(p); shutil.copy(f'{d}/opt/brave/product_logo_{s}.png',p+'/brave.png')
+        dep=['gtk3','nss','alsa-lib']
+    else: deb(f,d)
+    if name=='koreader-official': dep=['sdl3']
+    if name=='v2rayn-official':
+        dep=['fontconfig','libx11','libice','libsm','xorg-xwayland']
+        for f in glob.glob(d+'/usr/share/applications/*.desktop'):    # closing it ends it; the icon follows the window
+            t=re.sub(r'(?m)^(StartupWMClass=.*\n?|Exec=.*)$',lambda m: 'Exec=q78-v2rayn' if m[0][0]=='E' else '',open(f).read()).rstrip('\n'); open(f,'w').write(t+'\nStartupWMClass=v2rayN\n')
+    if name=='readest-official':
+        dep=['gtk3','nss','alsa-lib','libxkbcommon-x11']
+        for f in glob.glob(d+'/usr/share/applications/*.desktop'):
+            t=re.sub(r'(?m)^Exec=.*$','Exec=q78-readest %U',open(f).read()); open(f,'w').write(t)
+    if os.path.isdir(d+'/lib'): run('cp','-a',d+'/lib/.',d+'/usr/lib/'); shutil.rmtree(d+'/lib')
+    os.makedirs(REPO,exist_ok=True)
+    out=subprocess.run(['q78-mkpkg',name,ver,d,REPO,'Official release, packed for this tablet']+[f'depend={x}' for x in dep],check=True,stdout=subprocess.PIPE,text=True).stdout.strip(); shutil.rmtree(w)
+    run('repo-add','-q','-R',REPO+'/q78.db.tar.gz',out); print('ready:',os.path.basename(out))
+def have(name):
+    v=[re.match(re.escape(name)+r'-(.+)-1-aarch64',os.path.basename(p)) for p in glob.glob(f'{REPO}/{name}-*.pkg.tar.zst')]; return {m[1] for m in v if m}
+def kernel():
+    try: mac=open('/etc/q78-mac').read().strip()
+    except OSError: return
+    if not mac: return
+    get=lambda n: urllib.request.urlopen(f'http://{mac}/{n}',timeout=20).read()
+    try: n=get('latest').decode().strip()
+    except OSError: print('kernel: the Mac is not reachable now'); return
+    m=re.fullmatch(r'linux-q78-([\w.]+)-1-aarch64\.pkg\.tar\.zst',n)
+    if not m: raise ValueError('odd kernel file name')
+    if m[1] in have('linux-q78'): print('linux-q78',m[1],'is current'); return
+    b=get(n); t=REPO+'/.new'; open(t+'.sig','wb').write(get(n+'.sig'))
+    run('ssh-keygen','-q','-Y','verify','-f','/usr/share/q78/kernel.pub','-I','q78-kernel','-n','q78','-s',t+'.sig',input=b,stdout=subprocess.DEVNULL)   # only our Mac can sign
+    open(t,'wb').write(b); os.rename(t,f'{REPO}/{n}'); os.remove(t+'.sig'); run('repo-add','-q','-R',REPO+'/q78.db.tar.gz',f'{REPO}/{n}'); print('ready:',n)
+def refresh():
+    bad=0
+    try: kernel()
+    except Exception as e: print('kernel failed:',e); bad=1
+    for name,(gh,pat) in APPS.items():
+        try:
+            r=json.load(urllib.request.urlopen(urllib.request.Request(f'https://api.github.com/repos/{gh}/releases/latest',headers={'User-Agent':'q78-apps'}),timeout=30)); ver=r['tag_name'].lstrip('v').replace('-','.')
+            if ver in have(name): print(name,ver,'is current'); continue
+            a=[x for x in r['assets'] if re.fullmatch(pat,x['name'])]
+            if not a or not (a[0].get('digest') or '').startswith('sha256:'): print(name,ver,'has no usable file yet'); continue
+            with tempfile.NamedTemporaryFile(dir='/var/tmp') as t:
+                h=hashlib.sha256()
+                with urllib.request.urlopen(a[0]['browser_download_url'],timeout=60) as u:
+                    while b:=u.read(1<<20): t.write(b); h.update(b)
+                t.flush()
+                if h.hexdigest()!=a[0]['digest'][7:]: raise ValueError('checksum does not match, not used')
+                build(name,ver,t.name)
+        except Exception as e: print(name,'failed:',e); bad=1
+    return bad
+if len(sys.argv)==5 and sys.argv[1]=='build': build(*sys.argv[2:])
+else: sys.exit(refresh())

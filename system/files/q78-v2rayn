@@ -1,0 +1,8 @@
+#!/bin/bash
+# q78-v2rayn : v2rayN that really closes: its window goes away (instead of minimising, which this desktop has no place for), and
+# when it ends the system proxy is switched off so the network keeps working
+c=~/.local/share/v2rayN/guiConfigs/guiNConfig.json
+[ -f "$c" ] && sed -i 's/"Hide2TrayWhenClose": *false/"Hide2TrayWhenClose": true/' "$c"
+off(){ gsettings set org.gnome.system.proxy mode none; }
+trap 'kill $p 2>/dev/null; wait $p; off; exit 0' TERM INT HUP
+/usr/bin/v2rayn "$@" & p=$!; wait $p; off

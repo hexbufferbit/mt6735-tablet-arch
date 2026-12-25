@@ -1,0 +1,9 @@
+#!/bin/bash
+# q78-flash-kernel [IMAGE] : write the kernel image to the boot partition, only on the installed system, and read it back
+I=${1:-/usr/lib/q78/boot.img}; B=/dev/disk/by-partlabel/boot
+findmnt -no SOURCE / | grep -q '^/dev/mmcblk0p' || { echo "not running from internal storage: boot partition left alone"; exit 0; }
+s=$(stat -c %s "$I") && [ "$s" -gt 4000000 ] && [ "$s" -le 16777216 ] && [ "$(head -c 8 "$I")" = 'ANDROID!' ] || { echo "$I is not a usable kernel image" >&2; exit 1; }
+sum(){ head -c "$s" "$1" | sha256sum | cut -c1-64; }; w=$(sum "$I"); [ "$(sum $B)" = "$w" ] && { echo "kernel already in place"; exit 0; }
+O=$(mktemp /var/tmp/boot.XXXX); dd if=$B of="$O" bs=1M status=none
+dd if="$I" of=$B bs=1M conv=fsync status=none; echo 3 > /proc/sys/vm/drop_caches
+if [ "$(sum $B)" = "$w" ]; then mv "$O" /var/lib/q78/boot-previous.img; echo "kernel written and verified"; else dd if="$O" of=$B bs=1M conv=fsync status=none; echo "writing the kernel failed; the old one was put back" >&2; exit 1; fi

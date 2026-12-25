@@ -1,0 +1,8 @@
+[Unit]
+Description=Screenshot and side-by-side key combinations
+[Service]
+ExecStart=/usr/bin/q78-keys
+Restart=on-failure
+RestartSec=2
+[Install]
+WantedBy=multi-user.target

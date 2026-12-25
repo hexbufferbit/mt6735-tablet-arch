@@ -1,0 +1,4 @@
+#!/bin/bash
+# c COMMAND : ask the INSTALLED system over the cable (status, check, log, reboot, reboot bootloader; "send PACKAGE" installs a signed package)
+D="$(cd "$(dirname "$0")"; pwd)"; S=(ssh -i "$D/cable" -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$D/known-cable" -o ConnectTimeout=4 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 root@10.78.0.1)
+if [ "$1" = send ]; then tar c --no-xattrs -C "$D/../kup/out" "$2" "$2.sig" | "${S[@]}" "receive $2"; else exec "${S[@]}" "$@"; fi

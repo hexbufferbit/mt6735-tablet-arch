@@ -1,0 +1,8 @@
+[Unit]
+Description=Daily look for new releases
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=1h
+Persistent=true
+[Install]
+WantedBy=timers.target

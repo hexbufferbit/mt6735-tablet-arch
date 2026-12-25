@@ -1,0 +1,274 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/* NewOS Q78 10.1" tablet, RAM-only bring-up: eMMC, SD and PMIC are deliberately left out. */
+/dts-v1/;
+#include "mt6735m.dtsi"
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/input/input.h>
+#include <dt-bindings/reset/mediatek,mt6735-wdt.h>
+#include <dt-bindings/pinctrl/mediatek,mt6735-pinctrl.h>
+/ {
+	model = "NewOS Q78 (bring-up)";
+	compatible = "newos,q78", "mediatek,mt6735";
+	chosen {
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+		stdout-path = "framebuffer";
+		q78,bootmode = [b0 07 10 de]; /* the first stage puts the bootloader's boot mode here */
+		zimage64,cmdline-override = "earlycon=q78ram,mmio32,0x43fbf000 console=tty0 keep_bootcon quiet loglevel=2 vt.global_cursor_default=0 panic=20 pd_ignore_unused regulator_ignore_unused consoleblank=0";
+		framebuffer: framebuffer@ff250000 {
+			compatible = "simple-framebuffer";
+			reg = <0 0xff250000 0 0x3e8000>;
+			width = <800>;
+			height = <1280>;
+			stride = <3200>;
+			format = "a8r8g8b8";
+			interrupts = <GIC_SPI 193 IRQ_TYPE_LEVEL_LOW>;	/* overlay engine: a whole picture was read */
+			/* keep the panel's engine and backlight as the bootloader left them */
+			power-domains = <&spm MT6735_POWER_DOMAIN_DIS>;
+			clocks = <&topckgen CLK_TOP_MM_SEL>, <&topckgen CLK_TOP_DISPPWM_SEL>,
+				 <&pericfg CLK_PERI_DISP_PWM>,
+				 <&mmsys CLK_MM_SMI_COMMON>, <&mmsys CLK_MM_SMI_LARB0>, <&mmsys CLK_MM_DISP_OVL0>,
+				 <&mmsys CLK_MM_DISP_RDMA0>, <&mmsys CLK_MM_DISP_COLOR>, <&mmsys CLK_MM_DISP_AAL>,
+				 <&mmsys CLK_MM_DISP_GAMMA>, <&mmsys CLK_MM_DSI_ENGINE>, <&mmsys CLK_MM_DSI_DIGITAL>,
+				 <&infracfg CLK_INFRA_M4U>; /* the picture is read through it: black screen without */
+		};
+	};
+	memory@40000000 {
+		device_type = "memory";
+		/* exactly what the vendor kernel treats as RAM on this 3 GB board */
+		reg = <0 0x40000000 0 0x5fff0000>, <0 0xa0000000 0 0x1ffc0000>, <0 0xc0000000 0 0x3a000000>,
+		      <0 0xfd810000 0 0x017f0000>, <0 0xff100000 0 0x00150000>;
+	};
+	reserved-memory {
+		/* the vendor kernel's ramoops area; our early console writes its console zone at 0x43fbf000 */
+		memory@43f10000 {
+			reg = <0 0x43f10000 0 0xe0000>;
+			no-map;
+		};
+		memory@43f00000 {
+			reg = <0 0x43f00000 0 0x10000>;
+			no-map;
+		};
+		spin-table@0 {
+			reg = <0 0 0 0>;
+		};
+	};
+};
+#ifdef Q78_SMP
+&cpu0 { enable-method = "spin-table"; cpu-release-addr = <0 0>; };
+&cpu1 { enable-method = "spin-table"; cpu-release-addr = <0 0>; };
+&cpu2 { enable-method = "spin-table"; cpu-release-addr = <0 0>; };
+&cpu3 { enable-method = "spin-table"; cpu-release-addr = <0 0>; };
+#else
+/delete-node/ &cpu1;
+/delete-node/ &cpu2;
+/delete-node/ &cpu3;
+#endif
+/ { aliases { mmc0 = &mmc0; mmc1 = &mmc1; }; };
+/*
+ * No interrupt for the watchdog: with one, the driver asks for a warning after half the time (5 s), and on this board that warning
+ * does not reach the kernel but stops all four cores at once. The kernel feeds the watchdog every 5 s too, so a busy moment was
+ * enough to lose that race: the tablet froze 20 s after the start and restarted.
+ */
+&toprgu { /delete-property/ interrupts; };
+&usb2 { status = "okay"; dr_mode = "peripheral"; };
+&usb2phy { status = "okay"; };
+
+/* Only the touch supply is described; every other PMIC output keeps the bootloader's setting. */
+&pwrap {
+	status = "okay";
+	pmic {
+		compatible = "mediatek,mt6328";
+		interrupt-parent = <&pio>;
+		interrupts = <206 IRQ_TYPE_LEVEL_HIGH>;
+		interrupt-controller;
+		#interrupt-cells = <2>;
+		keys {
+			compatible = "mediatek,mt6328-keys";
+			mediatek,long-press-mode = <1>;
+			power-off-time-sec = <0>;
+			power { linux,keycodes = <KEY_POWER>; wakeup-source; };
+			};
+		pwrc { compatible = "mediatek,mt6328-pwrc"; };
+		rtc { compatible = "mediatek,mt6328-rtc", "mediatek,mt6323-rtc"; };
+		regulators {
+			compatible = "mediatek,mt6328-regulator";
+			vgp1: ldo_vgp1 {
+				regulator-name = "vgp1";
+				regulator-min-microvolt = <3300000>;
+				regulator-max-microvolt = <3300000>;
+				regulator-enable-ramp-delay = <264>;
+			};
+			vemc33: ldo_vemc_3v3 { regulator-name = "vemc_3v3"; regulator-min-microvolt = <3000000>; regulator-max-microvolt = <3000000>; regulator-boot-on; regulator-always-on; };
+			vmch: ldo_vmch { regulator-name = "vmch"; regulator-min-microvolt = <3000000>; regulator-max-microvolt = <3300000>; };
+			vmc: ldo_vmc { regulator-name = "vmc"; regulator-min-microvolt = <1800000>; regulator-max-microvolt = <3300000>; };
+			vcn18: ldo_vcn18 { regulator-name = "vcn18"; regulator-min-microvolt = <1800000>; regulator-max-microvolt = <1800000>; };
+			vcn28: ldo_vcn28 { regulator-name = "vcn28"; regulator-min-microvolt = <2800000>; regulator-max-microvolt = <2800000>; };
+			vcn33_bt: ldo_vcn33_bt { regulator-name = "vcn33_bt"; regulator-min-microvolt = <3300000>; regulator-max-microvolt = <3600000>; };
+			vcn33_wifi: ldo_vcn33_wifi { regulator-name = "vcn33_wifi"; regulator-min-microvolt = <3300000>; regulator-max-microvolt = <3600000>; };
+		};
+	};
+};
+&pio {
+	touch_pins: touch-pins {
+		pins-power { pinmux = <PINMUX_GPIO62__FUNC_GPIO62>; };
+		pins-irq { pinmux = <PINMUX_GPIO10__FUNC_GPIO10>; input-enable; };
+	};
+};
+&i2c1 {
+	status = "okay";
+	clock-frequency = <100000>;
+	touchscreen@40 {
+		compatible = "silead,gsl1688";
+		reg = <0x40>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&touch_pins>;
+		interrupt-parent = <&pio>;
+		interrupts = <10 IRQ_TYPE_EDGE_RISING>;
+		power-gpios = <&pio 62 GPIO_ACTIVE_HIGH>;
+		avdd-supply = <&vgp1>;
+		firmware-name = "q78-gsl1688.fw";
+		/* chip grid, before the swap: long side first */
+		touchscreen-size-x = <1664>;
+		touchscreen-size-y = <896>;
+		touchscreen-swapped-x-y;
+	};
+};
+
+&{/soc} {
+	memory-controller@14016000 { status = "disabled"; };
+	memory-controller@14017000 { status = "disabled"; };
+	memory-controller@15001000 { status = "disabled"; };
+	memory-controller@16010000 { status = "disabled"; };
+};
+
+&gpu { status = "okay"; };
+
+/* Wi-Fi/Bluetooth inside the SoC. Its shared memory moves below the modem area, inside our RAM. */
+&consys_mem { compatible = "mediatek,consys-reserve-memory"; reg = <0 0x77e00000 0 0x100000>; };
+&pio { consys_pins: consys-pins { pins { pinmux = <PINMUX_GPIO13__FUNC_WB_CTRL0>, <PINMUX_GPIO14__FUNC_WB_CTRL1>, <PINMUX_GPIO15__FUNC_WB_CTRL2>, <PINMUX_GPIO16__FUNC_WB_CTRL3>, <PINMUX_GPIO17__FUNC_WB_CTRL4>, <PINMUX_GPIO18__FUNC_WB_CTRL5>, <PINMUX_GPIO186__FUNC_WB_RSTB>, <PINMUX_GPIO187__FUNC_WB_SCLK>, <PINMUX_GPIO188__FUNC_WB_SDATA>, <PINMUX_GPIO189__FUNC_WB_SEN>, <PINMUX_GPIO194__FUNC_WB_RXQN>, <PINMUX_GPIO195__FUNC_WB_RXQP>, <PINMUX_GPIO196__FUNC_WB_RXIN>, <PINMUX_GPIO197__FUNC_WB_RXIP>; }; }; };
+&{/soc} {
+	btif_tx@11000780 { compatible = "mediatek,btif_tx"; reg = <0 0x11000780 0 0x80>; interrupts = <GIC_SPI 0x6f IRQ_TYPE_LEVEL_LOW>; };
+	btif_rx@11000800 { compatible = "mediatek,btif_rx"; reg = <0 0x11000800 0 0x80>; interrupts = <GIC_SPI 0x70 IRQ_TYPE_LEVEL_LOW>; };
+	serial@1100c000 {
+		compatible = "mediatek,mtk-btif-dma";
+		reg = <0 0x1100c000 0 0x1000>;
+		interrupts = <GIC_SPI 0x5a IRQ_TYPE_LEVEL_LOW>;
+		clocks = <&pericfg CLK_PERI_BTIF>, <&pericfg CLK_PERI_APDMA>;
+		clock-names = "main", "apdmac";
+	};
+	consys@18070000 {
+		compatible = "mediatek,mt6735-consys";
+		reg = <0 0x18070000 0 0x200>, <0 0x10000000 0 0x2000>;
+		interrupts = <GIC_SPI 0xe3 IRQ_TYPE_LEVEL_LOW>, <GIC_SPI 0xe1 IRQ_TYPE_LEVEL_LOW>;
+		clocks = <&infracfg CLK_INFRA_CONNMCU_BUS>;
+		clock-names = "consysbus";
+		power-domains = <&spm MT6735_POWER_DOMAIN_CONN>;
+		resets = <&toprgu MT6735_TOPRGU_CONN_MCU_RST>;
+		reset-names = "connsys";
+		pinctrl-names = "default";
+		pinctrl-0 = <&consys_pins>;
+		mediatek,pwrap-regmap = <&pwrap>;
+		vcn18-supply = <&vcn18>;
+		vcn28-supply = <&vcn28>;
+		vcn33_bt-supply = <&vcn33_bt>;
+		vcn33_wifi-supply = <&vcn33_wifi>;
+	};
+	wifi@180f0000 {
+		compatible = "mediatek,mt6735-wifi", "mediatek,wifi";
+		reg = <0 0x180f0000 0 0x5c>;
+		interrupts = <GIC_SPI 0xe2 IRQ_TYPE_LEVEL_LOW>;
+		clocks = <&pericfg CLK_PERI_APDMA>;
+		clock-names = "wifi-dma";
+	};
+};
+
+/* Fuel gauge and charger */
+&i2c3 {
+	status = "okay";
+	clock-frequency = <100000>;
+	charger@6a { compatible = "newos,q78-battery"; reg = <0x6a>; mediatek,pwrap-regmap = <&pwrap>; };
+};
+/* Internal storage. Conservative speed; the kernel command line keeps it read-only until the system lives here. */
+/ { vio18_fixed: regulator-vio18 { compatible = "regulator-fixed"; regulator-name = "vio18"; regulator-min-microvolt = <1800000>; regulator-max-microvolt = <1800000>; regulator-always-on; }; };
+&mmc0 {
+	status = "okay";
+	bus-width = <8>;
+	max-frequency = <100000000>;	/* at 200 MHz this board gives transfer errors, at 100 MHz none */
+	cap-mmc-highspeed;
+	mmc-ddr-1_8v;
+	mmc-hs200-1_8v;
+	non-removable;
+	no-sd;
+	no-sdio;
+	vmmc-supply = <&vemc33>;
+	vqmmc-supply = <&vio18_fixed>;
+};
+
+/* SD card slot; its switch may be on GPIO 5 */
+&pio { sd_cd_pins: sd-cd-pins { pins { pinmux = <PINMUX_GPIO5__FUNC_GPIO5>; input-enable; bias-pull-up; }; }; };
+&mmc1 {
+	status = "okay";
+	pinctrl-names = "default", "state_uhs";
+	pinctrl-0 = <&mmc1_pins_default>, <&sd_cd_pins>;
+	pinctrl-1 = <&mmc1_pins_default>, <&sd_cd_pins>;
+	bus-width = <4>;
+	max-frequency = <50000000>;
+	cap-sd-highspeed;
+	broken-cd;	/* the pin of the slot's switch is not known for certain (GPIO 5 comes from a similar device): look for a card regularly */
+	disable-wp;
+	no-mmc;
+	no-sdio;
+	vmmc-supply = <&vmch>;
+	vqmmc-supply = <&vmc>;
+};
+
+&disp_pwm { status = "okay"; };
+/ {
+	backlight {
+		compatible = "pwm-backlight";
+		pwms = <&disp_pwm 0 39385>;
+		brightness-levels = <0 1023>;
+		num-interpolated-steps = <1023>;
+		default-brightness-level = <400>;
+	};
+	reserved-memory {
+		/delete-node/ memory@78000000;
+		/delete-node/ memory@7e000000;
+	};
+};
+
+/* volume keys that hang on the SoC's key matrix; codes confirmed on the device */
+/ { soc { keypad@10003000 {
+	compatible = "mediatek,mt6779-keypad";
+	reg = <0 0x10003000 0 0x1000>;
+	interrupts = <GIC_SPI 164 IRQ_TYPE_EDGE_FALLING>;
+	clocks = <&infracfg CLK_INFRA_KP>;
+	clock-names = "kpd";
+	keypad,num-rows = <8>;
+	keypad,num-columns = <8>;
+	linux,keymap = <MATRIX_KEY(0, 0, KEY_VOLUMEUP) MATRIX_KEY(0, 1, KEY_VOLUMEDOWN)>;
+	debounce-delay-ms = <32>;
+}; }; };
+
+/* Speaker: AFE -> MT6328 -> amplifier */
+&pio { aud_pins: aud-pins { pins { pinmux = <PINMUX_GPIO143__FUNC_AUD_CLK_MOSI>, <PINMUX_GPIO144__FUNC_AUD_DAT_MISO>, <PINMUX_GPIO145__FUNC_AUD_DAT_MOSI>, <PINMUX_GPIO63__FUNC_GPIO63>, <PINMUX_GPIO80__FUNC_GPIO80>; }; }; };
+/ { soc { audio@11220000 {
+	compatible = "newos,q78-audio";
+	amp-gpios = <&pio 63 GPIO_ACTIVE_HIGH>, <&pio 80 GPIO_ACTIVE_HIGH>;
+	reg = <0 0x11220000 0 0x1000>;
+	interrupts = <GIC_SPI 144 IRQ_TYPE_LEVEL_LOW>;
+	clocks = <&infracfg CLK_INFRA_AUDIO>, <&topckgen CLK_TOP_AUDIO_SEL>, <&topckgen CLK_TOP_AUDINTBUS_SEL>;
+	clock-names = "infra", "audio", "intbus";
+	mediatek,pwrap-regmap = <&pwrap>;
+	pinctrl-names = "default";
+	pinctrl-0 = <&aud_pins>;
+}; }; };
+
+/* Motion sensor (MSA321, register-compatible with MSA311) */
+&i2c2 {
+	status = "okay";
+	clock-frequency = <100000>;
+	accelerometer@62 { compatible = "memsensing,msa311"; reg = <0x62>; vdd-supply = <&vio18_fixed>; vdd-io-supply = <&vio18_fixed>; };
+};

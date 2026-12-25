@@ -1,0 +1,16 @@
+[Default Applications]
+application/pdf=org.gnome.Papers.desktop
+application/epub+zip=Readest.desktop
+x-scheme-handler/http=com.brave.Browser.desktop
+x-scheme-handler/https=com.brave.Browser.desktop
+text/html=com.brave.Browser.desktop
+text/plain=org.gnome.TextEditor.desktop
+inode/directory=org.gnome.Nautilus.desktop
+image/png=org.gnome.Loupe.desktop
+image/jpeg=org.gnome.Loupe.desktop
+image/gif=org.gnome.Loupe.desktop
+image/webp=org.gnome.Loupe.desktop
+image/bmp=org.gnome.Loupe.desktop
+image/svg+xml=org.gnome.Loupe.desktop
+image/heic=org.gnome.Loupe.desktop
+image/avif=org.gnome.Loupe.desktop

@@ -1,0 +1,9 @@
+[Unit]
+Description=Files over the USB cable (MTP)
+Wants=q78-cards.service
+[Service]
+ExecStart=/usr/bin/umtprd -conf /etc/umtprd/umtprd.conf
+ExecStartPost=-/usr/bin/q78-usb again
+Restart=on-failure
+RestartSec=2
+Nice=5

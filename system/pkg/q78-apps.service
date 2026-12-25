@@ -1,0 +1,9 @@
+[Unit]
+Description=Look for new official app and kernel releases
+After=network-online.target
+[Service]
+Type=oneshot
+Nice=15
+IOSchedulingClass=idle
+ExecStart=/usr/bin/q78-apps
+ExecStart=-/usr/bin/flatpak update --system -y --noninteractive

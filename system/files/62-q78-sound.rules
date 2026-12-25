@@ -1,0 +1,2 @@
+# the speaker amplifier clips above about -5 dB of full scale at the vendor's gain (step 9, -1 dB); 5 dB less keeps every level clean
+ACTION=="add", SUBSYSTEM=="sound", KERNEL=="controlC*", ATTR{../id}=="Q78", RUN+="/usr/bin/amixer -c Q78 -q cset name='Amplifier Gain Volume' 4"

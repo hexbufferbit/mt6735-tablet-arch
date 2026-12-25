@@ -1,0 +1,2 @@
+X="runuser -u tablet -- env XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus"; S="$X gdbus call --session -d mobi.phosh.Shell -o /org/gnome/ScreenSaver"
+$X gsettings set org.gnome.desktop.session idle-delay 0; printf w > /run/q78-cmd; sleep 1; python3 /tmp/drag.py 400 1225 400 300; sleep 1; loginctl unlock-sessions; sleep 1; loginctl list-sessions --no-legend; loginctl show-session $(loginctl list-sessions --no-legend | awk '$3=="tablet"{print $1;exit}') -p LockedHint -p Active

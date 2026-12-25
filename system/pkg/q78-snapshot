@@ -1,0 +1,6 @@
+#!/bin/bash
+# q78-snapshot : read-only copy of the system before pacman changes it; the last 4 are kept. Files in /home are not part of it.
+[ "$(findmnt -no FSTYPE /)" = btrfs ] || exit 0
+S=/.snapshots; mountpoint -q $S || exit 0; N=$S/$(date +%Y%m%d-%H%M%S)
+btrfs -q subvolume snapshot -r / "$N" || { echo "could not save a restore point" >&2; exit 1; }
+echo "restore point ${N##*/} saved"; ls -1d $S/2* | head -n -4 | while read -r o; do btrfs -q subvolume delete "$o"; done

@@ -1,0 +1,3 @@
+#!/bin/bash
+# t 'command' : run a command on the tablet over Wi-Fi (test key)
+D="$(cd "$(dirname "$0")"; pwd)"; exec ssh -i "$D/id" -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$D/known" -o ConnectTimeout=6 -o ServerAliveInterval=5 -o ServerAliveCountMax=2 -o ControlMaster=auto -o ControlPath=/tmp/q78ssh-%h -o ControlPersist=120 root@$(cat "$D/ip") "$@"

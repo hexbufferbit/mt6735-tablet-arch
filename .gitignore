@@ -1,0 +1,10 @@
+*.img
+*.fw
+*.key
+*.pub
+*.zst
+*.sig
+*.so
+*.o
+__pycache__/
+.DS_Store

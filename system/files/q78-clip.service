@@ -1,0 +1,10 @@
+[Unit]
+Description=Copied text stays after the app that copied it is closed
+PartOf=graphical-session.target
+After=graphical-session.target
+[Service]
+ExecStart=/usr/bin/wl-clip-persist --clipboard regular --reconnect-tries 10 --reconnect-delay 1000
+Restart=on-failure
+RestartSec=3
+[Install]
+WantedBy=graphical-session.target

@@ -1,0 +1,11 @@
+#!/bin/bash
+# q78-rollback [NAME] : put the system back to a restore point (default: the newest) and restart. /home is not touched.
+[ "$(id -u)" = 0 ] || exec sudo "$0" "$@"
+set -e; S=/.snapshots; N=${1:-$(ls -1 $S | grep '^2' | tail -1)}; [ "$1" = list ] && { ls -1 $S; exit; }
+[ -d "$S/$N/usr" ] || { echo "no restore point $N"; exit 1; }
+read -rp "Return the system to $N and restart? [y/N] " a; [ "$a" = y ] || exit 1
+T=$(mktemp -d); mount -t btrfs -o subvolid=5 "$(findmnt -no SOURCE / | sed 's/\[.*//')" "$T"
+for o in "$T"/@old-*; do [ -d "$o" ] && btrfs -q subvolume delete "$o"; done
+btrfs -q subvolume snapshot "$T/@snapshots/$N" "$T/@new"; mv "$T/@" "$T/@old-$(date +%s)"; mv "$T/@new" "$T/@"
+[ -f "$T/@/usr/lib/q78/boot.img" ] && q78-flash-kernel "$T/@/usr/lib/q78/boot.img"
+sync; umount "$T"; systemctl reboot

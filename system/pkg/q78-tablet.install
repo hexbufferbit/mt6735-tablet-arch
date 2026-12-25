@@ -1,0 +1,9 @@
+post_install() { mkdir -p /etc/dconf/db/local.d; [ "$(cat /usr/share/q78/dconf)" = "$(cat /etc/dconf/db/local.d/00-q78 2>/dev/null)" ] || { cp /usr/share/q78/dconf /etc/dconf/db/local.d/00-q78; dconf update; }; q78_osk; udevadm control --reload 2>/dev/null; udevadm trigger -s input 2>/dev/null; amixer -c Q78 -q cset name='Amplifier Gain Volume' 4 2>/dev/null; systemctl --user -M tablet@ try-restart q78-navbar.service 2>/dev/null; systemctl --user -M tablet@ daemon-reload 2>/dev/null; systemctl --user -M tablet@ start q78-clip.service 2>/dev/null; true; }
+post_upgrade() { post_install; }
+# the on-screen keyboard reads its layouts and colours only from the home folder
+q78_osk() { [ -d /home/tablet ] || return 0; local K=/home/tablet/.local/share/squeekboard/keyboards G=/home/tablet/.config/gtk-3.0 l d
+	runuser -u tablet -- mkdir -p $K/terminal $K/number $K/pin $G
+	# number and passcode fields keep the keyboard's own small pads (a layout of ours would be found before them)
+	for l in us ir us_wide ir_wide; do for d in number pin; do install -m644 -o tablet -g tablet /usr/share/q78/keyboards/$d.yaml $K/$d/$l.yaml; done; done
+	for l in us ir; do for d in $K $K/terminal; do install -m644 -o tablet -g tablet /usr/share/q78/keyboards/$l.yaml $d/$l.yaml; install -m644 -o tablet -g tablet /usr/share/q78/keyboards/$l.yaml $d/${l}_wide.yaml; done; done
+	grep -qs q78/osk.css $G/gtk.css || { echo '@import url("file:///usr/share/q78/osk.css");' >> $G/gtk.css; chown tablet:tablet $G/gtk.css; }; }

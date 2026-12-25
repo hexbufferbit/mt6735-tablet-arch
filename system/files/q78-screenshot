@@ -1,0 +1,5 @@
+#!/bin/sh
+# save a screenshot in Pictures/Screenshots and tell the user
+[ "$(id -u)" = 0 ] && exec runuser -u tablet -- env HOME=/home/tablet XDG_RUNTIME_DIR=/run/user/$(id -u tablet) WAYLAND_DISPLAY=wayland-0 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u tablet)/bus "$0"
+D="$HOME/Pictures/Screenshots"; mkdir -p "$D"; F="$D/$(date +%Y-%m-%d_%H-%M-%S).png"
+grim -l 1 "$F" && notify-send -a Screenshot -i "$F" "Screenshot saved" "Pictures/Screenshots"

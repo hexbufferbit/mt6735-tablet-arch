@@ -1,0 +1,41 @@
+#!/bin/busybox sh
+/bin/busybox --install -s /bin; export PATH=/bin HOME=/ TERM=linux
+mount -t devtmpfs dev /dev; mount -t proc proc /proc; mount -t sysfs sys /sys; mkdir -p /dev/pts /root /var/lib/misc; mount -t devpts pts /dev/pts
+say(){ echo "Q78: $*" > /dev/kmsg; }
+say "MAINLINE KERNEL IS UP: $(uname -rm), $(grep -c ^processor /proc/cpuinfo) cpu, $(grep MemTotal /proc/meminfo)"
+[ -e /sys/class/vtconsole/vtcon1/bind ] && echo 0 > /sys/class/vtconsole/vtcon1/bind
+# Off and charging, or almost empty: stay here with the screen off until there is enough charge or the power key is held.
+BM=$(dd if=/proc/device-tree/chosen/q78,bootmode bs=1 count=1 2>/dev/null | od -An -tu1 | tr -d ' '); P=/sys/class/power_supply
+for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do C=$(cat $P/battery/capacity 2>/dev/null) && [ -n "$C" ] && break; sleep 0.1; done
+ON=$(cat $P/usb/online 2>/dev/null); say "boot mode ${BM:-?}, battery ${C:-?}%, cable ${ON:-?}"; G=/sys/devices/system/cpu/cpufreq/policy0/scaling_governor
+if [ "$ON" = 1 ] && [ "${C:-50}" -lt 4 ] || [ "$BM" = 8 ] || [ "$BM" = 9 ]; then
+	[ "$BM" = 8 ] || [ "$BM" = 9 ] || L=low
+	say "charging with the tablet off"; O=$(cat $G); echo powersave > $G; /bin/q78-splash charge $L; R=$?; echo $O > $G
+	[ $R = 3 ] && { say "cable removed, switching off"; poweroff -f; sleep 5; }
+fi
+grep -q q78slp /proc/cmdline && exec sh /slp.sh
+/bin/q78-splash boot &
+# installed system: btrfs named q78arch on the internal storage
+for i in 1 2 3 4 5 6 7 8 9 10; do [ -b /dev/mmcblk0p25 ] && break; sleep 0.5; done
+# "q78test" on the kernel command line (images made by boot/mktest.sh): leave the installed system alone, use the Mac's disk
+grep -q q78test /proc/cmdline && say "test start: internal system left alone"
+if ! grep -q q78test /proc/cmdline && [ "$(dd if=/dev/mmcblk0p25 bs=1 skip=65600 count=8 2>/dev/null)" = _BHRfS_M ] && [ "$(dd if=/dev/mmcblk0p25 bs=1 skip=65835 count=7 2>/dev/null)" = q78arch ]; then
+	D=; for p in 22 23 24; do [ "$(dd if=/dev/mmcblk0p$p bs=1 skip=65600 count=8 2>/dev/null)" = _BHRfS_M ] && D="$D,device=/dev/mmcblk0p$p"; done
+	if mount -t btrfs -o "noatime,compress=zstd:1,subvol=@$D" /dev/mmcblk0p25 /root; then
+		say "starting Arch from internal storage";
+		for m in dev proc sys; do mount --move /$m /root/$m; done; exec switch_root /root /usr/lib/systemd/systemd
+	fi; say "internal mount failed"
+fi
+( sleep 900; [ -e /keep ] || { say "test time is over, rebooting"; sleep 1; reboot -f; } ) & TIMER=$!
+sh /usb.sh
+( while :; do [ -c /dev/ttyGS0 ] && setsid sh -c 'exec sh -l </dev/ttyGS0 >/dev/ttyGS0 2>&1'; sleep 1; done ) & SH=$!
+# test system: a disk image served by the Mac over the USB cable
+if /bin/usbdisk /dev/nbd0 > /dev/kmsg 2>&1; then
+	if mount -t ext4 -o noatime /dev/nbd0 /root; then
+		kill $TIMER $SH; say "starting Arch"
+		for m in dev proc sys; do mount --move /$m /root/$m; done
+		exec switch_root /root /usr/lib/systemd/systemd
+	fi; say "mount failed"
+fi
+killall q78-splash; echo 1 > /sys/class/vtconsole/vtcon1/bind; dmesg | grep Q78: | tail -20 > /dev/tty0
+while :; do sleep 1000; done

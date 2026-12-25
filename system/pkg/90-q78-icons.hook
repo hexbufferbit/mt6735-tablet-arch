@@ -1,0 +1,11 @@
+[Trigger]
+Type = Path
+Operation = Install
+Operation = Upgrade
+Target = usr/share/icons/Papirus/*
+Target = usr/share/icons/Q78/*
+
+[Action]
+Description = Renewing the list of app pictures...
+When = PostTransaction
+Exec = /usr/bin/gtk-update-icon-cache -qf /usr/share/icons/Q78

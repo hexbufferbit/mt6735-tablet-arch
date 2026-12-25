@@ -1,0 +1,101 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/* NewOS Q78 10.1" tablet, RAM-only bring-up: eMMC, SD and PMIC are deliberately left out. */
+/dts-v1/;
+#include "mt6735m.dtsi"
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/pinctrl/mediatek,mt6735-pinctrl.h>
+/ {
+	model = "NewOS Q78 (bring-up)";
+	compatible = "newos,q78", "mediatek,mt6735";
+	chosen {
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+		stdout-path = "framebuffer";
+		zimage64,cmdline-override = "earlycon=q78ram,mmio32,0x43fbf000 console=tty0 keep_bootcon ignore_loglevel mem=960M panic=20 clk_ignore_unused pd_ignore_unused regulator_ignore_unused consoleblank=0";
+		framebuffer: framebuffer@ff250000 {
+			compatible = "simple-framebuffer";
+			reg = <0 0xff250000 0 0x3e8000>;
+			width = <800>;
+			height = <1280>;
+			stride = <3200>;
+			format = "a8b8g8r8";
+		};
+	};
+	memory@40000000 {
+		device_type = "memory";
+		reg = <0 0x40000000 0 0x3f000000>;
+	};
+	reserved-memory {
+		/* the vendor kernel's ramoops area; our early console writes its console zone at 0x43fbf000 */
+		memory@43f10000 {
+			reg = <0 0x43f10000 0 0xe0000>;
+			no-map;
+		};
+		memory@43f00000 {
+			reg = <0 0x43f00000 0 0x10000>;
+			no-map;
+		};
+		spin-table@0 {
+			reg = <0 0 0 0>;
+		};
+	};
+};
+#ifdef Q78_SMP
+&cpu0 { enable-method = "spin-table"; cpu-release-addr = <0 0>; };
+&cpu1 { enable-method = "spin-table"; cpu-release-addr = <0 0>; };
+&cpu2 { enable-method = "spin-table"; cpu-release-addr = <0 0>; };
+&cpu3 { enable-method = "spin-table"; cpu-release-addr = <0 0>; };
+#else
+/delete-node/ &cpu1;
+/delete-node/ &cpu2;
+/delete-node/ &cpu3;
+#endif
+/delete-node/ &mmc0;
+/delete-node/ &mmc1;
+&usb2 { status = "okay"; dr_mode = "peripheral"; };
+&usb2phy { status = "okay"; };
+
+/* Only the touch supply is described; every other PMIC output keeps the bootloader's setting. */
+&pwrap {
+	status = "okay";
+	pmic {
+		compatible = "mediatek,mt6328";
+		interrupt-parent = <&pio>;
+		interrupts = <206 IRQ_TYPE_LEVEL_HIGH>;
+		interrupt-controller;
+		#interrupt-cells = <2>;
+		regulators {
+			compatible = "mediatek,mt6328-regulator";
+			vgp1: ldo_vgp1 {
+				regulator-name = "vgp1";
+				regulator-min-microvolt = <3300000>;
+				regulator-max-microvolt = <3300000>;
+				regulator-enable-ramp-delay = <264>;
+			};
+		};
+	};
+};
+&pio {
+	touch_pins: touch-pins {
+		pins-power { pinmux = <PINMUX_GPIO62__FUNC_GPIO62>; };
+		pins-irq { pinmux = <PINMUX_GPIO10__FUNC_GPIO10>; input-enable; };
+	};
+};
+&i2c1 {
+	status = "okay";
+	clock-frequency = <100000>;
+	touchscreen@40 {
+		compatible = "silead,gsl1688";
+		reg = <0x40>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&touch_pins>;
+		interrupt-parent = <&pio>;
+		interrupts = <10 IRQ_TYPE_EDGE_RISING>;
+		power-gpios = <&pio 62 GPIO_ACTIVE_HIGH>;
+		avdd-supply = <&vgp1>;
+		firmware-name = "q78-gsl1688.fw";
+		touchscreen-size-x = <800>;
+		touchscreen-size-y = <1280>;
+	};
+};

@@ -1,0 +1,6 @@
+base sudo openssh nano less htop kmod wget unzip man-db usbutils iw wireless-regdb wpa_supplicant networkmanager bluez bluez-utils
+mesa mesa-utils libva-mesa-driver phosh phoc squeekboard phosh-mobile-settings xdg-desktop-portal-phosh xdg-desktop-portal-gtk gnome-control-center gnome-session gnome-keyring greetd feedbackd xorg-xwayland
+pipewire pipewire-pulse pipewire-alsa wireplumber upower gnome-power-manager power-profiles-daemon earlyoom zram-generator polkit udisks2 gvfs gvfs-mtp xdg-user-dirs
+foliate papers xournalpp rnote gnome-text-editor marknote telegram-desktop nautilus sushi loupe gnome-console gnome-calculator gnome-clocks gnome-calendar gnome-system-monitor gnome-software flatpak file-roller
+noto-fonts noto-fonts-emoji adwaita-fonts cantarell-fonts adwaita-icon-theme hunspell-en_us papirus-icon-theme gnome-backgrounds
+nss alsa-lib libxss libcups gtk3 sdl3 luajit powertop evtest libinput-tools nbd ethtool f2fs-tools e2fsprogs dosfstools

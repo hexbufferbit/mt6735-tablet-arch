@@ -1,0 +1,11 @@
+#!/usr/bin/python3 -I
+"""q78-mkpkg NAME VERSION DIR OUTDIR 'description' [key=value ...] : pack DIR as a pacman package (install=FILE adds an install script)"""
+import os,subprocess,sys,time
+n,v,d,o,desc=sys.argv[1:6]; ex=[a.split('=',1) for a in sys.argv[6:]]; inst=[b for a,b in ex if a=='install']; ex=[(a,b) for a,b in ex if a!='install']
+size=sum(os.lstat(os.path.join(r,f)).st_size for r,_,fs in os.walk(d) for f in fs)
+open(f'{d}/.PKGINFO','w').write(''.join(f'{a} = {b}\n' for a,b in [('pkgname',n),('pkgbase',n),('pkgver',v+'-1'),('pkgdesc',desc),('url','https://archlinuxarm.org'),('builddate',int(time.time())),('packager','q78'),('size',size),('arch','aarch64')]+ex))
+l=['.PKGINFO']
+if inst: subprocess.run(['install','-m644',inst[0],f'{d}/.INSTALL'],check=True); l.append('.INSTALL')
+l+=sorted(x for x in os.listdir(d) if x not in('.PKGINFO','.INSTALL'))
+f=f'{o}/{n}-{v}-1-aarch64.pkg.tar.zst'
+subprocess.run(['bsdtar','--uid','0','--gid','0','--uname','root','--gname','root','--no-xattrs','--no-fflags','-C',d,'--options','zstd:compression-level=6','--zstd','-cf',f]+l,check=True); print(f)

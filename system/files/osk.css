@@ -1,0 +1,9 @@
+/* Q78 on-screen keyboard colours */
+sq_view { background-color: #1b1a2e; color: #ffffff; font-family: "DejaVu Sans Mono", monospace; font-weight: bold; }
+sq_button { background: #46457a; color: #ffffff; border-radius: 6px; margin: 2px; border: none; }
+sq_button:active { background: #6c6ab0; }
+sq_button.fn, sq_button.wide15, sq_button.wide175, sq_button.wide3 { background: #3a3966; font-size: 70%; }
+sq_button.side, sq_button.wide2 { background: #3a3966; font-size: 56%; }
+sq_button.space { background: #46457a; font-size: 70%; }
+sq_button.enter { background: #f5a623; color: #5a3800; font-size: 70%; }
+sq_button.latched, sq_button.locked { background: #f5a623; color: #2a1a00; }

@@ -1,0 +1,46 @@
+#!/bin/bash
+# q78-ready : chosen apps open fast (the choice: home page, "Fast apps"; kept in ~/.config/q78/ready). Two kinds:
+#   wait : the app waits in memory without a window and a tap shows it at once (as Android keeps its apps). Uses memory, no processor
+#          time. Only apps tried and found to do this well: /usr/share/q78/ready.wait (ID COMMAND).
+#   warm : every other app: the files it runs from are read into spare memory after login, so its first start does not wait for
+#          storage. Costs nothing: such memory is given up the moment something needs it. Which files: learnt while the app runs.
+#   q78-ready            do it for all chosen apps, one after the other (the home page runs this after its own start)
+#   q78-ready list       every installed app: id, kind, MB, on|off     q78-ready on|off ID
+#   q78-ready again ID   after the app was closed                      q78-ready learn ID   while it runs
+C=${XDG_CONFIG_HOME:-$HOME/.config}/q78/ready; K=${XDG_CACHE_HOME:-$HOME/.cache}/q78/warm; chosen(){ cat "$C" 2>/dev/null || cat /usr/share/q78/ready.default; }
+how(){ local c; c=$(awk -v a="$1" '$1==a{sub(/^[^ ]+ /,"");print}' /usr/share/q78/ready.wait); [ -n "$c" ] && command -v ${c%% *} >/dev/null && echo "$c"; }
+desk(){ local d; for d in /usr/share/applications /var/lib/flatpak/exports/share/applications ~/.local/share/applications ~/.local/share/flatpak/exports/share/applications; do [ -e "$d/$1.desktop" ] && { echo "$d/$1.desktop"; return; }; done; }
+size(){ case $1 in com.brave.Browser|org.telegram.desktop) echo 350 ;; *) echo 80 ;; esac; }
+room(){ [ "$(awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo)" -ge "$1" ]; }
+start(){ local c u=app-q78ready-$1.service p=()
+	chosen | grep -qx "$1" && systemctl --user -q is-active graphical-session.target || return 0
+	c=$(how "$1"); [ -n "$c" ] || { warm "$1"; return 0; }
+	systemctl --user -q is-active "$u" && return 0
+	room $(($(size "$1")+500)) || return 0	# never at the cost of the app in use
+	case $1 in com.brave.Browser) pgrep -u "$UID" -x brave >/dev/null && return 0 ;; *) busctl --user status "$1" >/dev/null 2>&1 && return 0; [[ $c == *--gapplication-service* ]] && p=(-E LD_PRELOAD=/usr/lib/q78/ready.so) ;; esac	# open already
+	systemd-run --user --quiet --collect --unit="$u" -p Nice=5 -p "ExecStopPost=/usr/bin/q78-ready again $1" "${p[@]}" $c; }
+files(){	# the files app $1 runs from: learnt, else its program and the libraries that names
+	[ -s "$K/$1" ] && { cat "$K/$1"; return; }
+	local d x b; d=$(desk "$1"); [ -n "$d" ] || return; x=$(sed -n 's/^Exec=//p' "$d" | head -1); b=$(command -v ${x%% *}) || return
+	echo "$b"; [ "$(head -c4 "$b" | tail -c3)" = ELF ] && ldd "$b" 2>/dev/null | awk '$3 ~ /^\//{print $3}'; }
+warm(){ room 600 || return 0; files "$1" | while read -r f; do [ -f "$f" ] && room 400 && nice -n 19 ionice -c 3 cat "$f" > /dev/null 2>&1; done; }
+learn(){	# what the running app has open as program files, as paths of this system (a Flatpak app sees its own under /app and /usr)
+	local u g p a r t; chosen | grep -qx "$1" && [ -z "$(how "$1")" ] || return 0
+	a=$(flatpak info -l "$1" 2>/dev/null) && r=$(flatpak info -l "$(flatpak info --show-runtime "$1")" 2>/dev/null)
+	mkdir -p "$K"; t=$(mktemp "$K/.new.XXXXXX")
+	for u in $(systemctl --user list-units --type=scope,service --state=active --plain --no-legend | awk '{print $1}' | grep -iE "^app-.*[-.]$1(-[0-9]+)?(@[0-9]+)?\.(scope|service)$"); do
+		g=$(systemctl --user show -p ControlGroup --value "$u"); for p in $(cat "/sys/fs/cgroup$g/cgroup.procs" 2>/dev/null); do awk '$6 ~ /^\// && $2 ~ /^r/{print $6}' "/proc/$p/maps" 2>/dev/null; done
+	done | sort -u | { if [ -n "$a" ]; then sed -n "s|^/app/|$a/files/|p; s|^/usr/|$r/files/|p"; else cat; fi; } | while read -r f; do [ -f "$f" ] && [ "$(stat -c %s "$f")" -le 300000000 ] && echo "$f"; done > "$t"
+	[ -s "$t" ] && mv "$t" "$K/$1" || rm -f "$t"; }
+save(){ mkdir -p "$(dirname "$C")"; cat > "$C.new"; mv "$C.new" "$C"; }
+case $1 in
+'')	sleep 6; for a in $(chosen); do start "$a"; sleep 5; done ;;
+start)	start "$2" ;;
+again)	chosen | grep -qx "$2" && [ -n "$(how "$2")" ] && systemd-run --user --quiet --collect --on-active=4 /usr/bin/q78-ready start "$2" ;;
+learn)	learn "$2" ;;
+on)	{ chosen | grep -vx "$2"; echo "$2"; } | save; start "$2" ;;
+off)	chosen | grep -vx "$2" | save; systemctl --user stop "app-q78ready-$2.service" 2>/dev/null; rm -f "$K/$2" ;;
+list)	on=$(chosen); for d in /usr/share/applications /var/lib/flatpak/exports/share/applications ~/.local/share/applications ~/.local/share/flatpak/exports/share/applications; do for a in "$d"/*.desktop; do
+		[ -e "$a" ] && grep -q '^Exec=' "$a" && ! grep -qE '^(NoDisplay|Hidden)=true|^Terminal=true' "$a" || continue; i=$(basename "$a" .desktop); [ "$i" = q78-fast ] && continue
+		if [ -n "$(how "$i")" ]; then k=wait; m=$(size "$i"); else k=warm; m=0; fi; printf '%s\t%s\t%s\t%s\n' "$i" "$k" "$m" "$(grep -qx "$i" <<< "$on" && echo on || echo off)"; done; done | sort -u ;;
+esac; exit 0

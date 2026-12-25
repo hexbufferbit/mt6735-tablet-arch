@@ -1,0 +1,2 @@
+#!/bin/sh
+exec /opt/brave/brave --ozone-platform=wayland --enable-wayland-ime --touch-events=enabled --password-store=basic "$@"

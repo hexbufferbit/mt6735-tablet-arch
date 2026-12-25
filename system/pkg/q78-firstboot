@@ -1,0 +1,3 @@
+#!/bin/sh
+# q78-firstboot : keys that must be unique to this tablet
+set -e; pacman-key --init; pacman-key --populate archlinuxarm; touch /var/lib/q78/ready
