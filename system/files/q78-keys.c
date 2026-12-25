@@ -74,7 +74,7 @@ int main(void)
 	static const int K[3] = { KEY_POWER, KEY_VOLUMEDOWN, KEY_VOLUMEUP };
 	int down[3] = { 0 }, sent[3] = { 0 }, combo = 0, i, n;
 	struct pollfd p[3] = { { find("mtk-pmic-keys"), POLLIN }, { find("mt6779-keypad"), POLLIN }, { -1, POLLIN } };
-	long t0 = 0, hold = 0, last = 0, asleep = skew(), woke = -9999; int menu = 0; char b[8];
+	long t0 = 0, hold = 0, last = 0, asleep = skew(), woke = -9999, zz = 0; int menu = 0; char b[8];
 	struct uinput_setup s = { .id = { .bustype = BUS_VIRTUAL, .vendor = 0x78, .product = 1 }, .name = "Q78 keys" };
 	struct input_event e;
 
@@ -99,7 +99,7 @@ int main(void)
 			continue;
 		}
 		if (skew() - asleep > 300) asleep = skew(), woke = now(), last = 0;
-		if (p[2].revents) { if (read(p[2].fd, b, sizeof b) > 0) command(*b); continue; }
+		if (p[2].revents) { if (read(p[2].fd, b, sizeof b) > 0) { if (*b == 'z') zz = now(); command(*b); } continue; }
 		n = read(p[p[0].revents ? 0 : 1].fd, &e, sizeof e); if (n != sizeof e) return 1;
 		if (e.type != EV_KEY || e.value == 2) continue;
 		for (i = 0; i < 3 && K[i] != e.code; i++) ;
@@ -107,6 +107,7 @@ int main(void)
 		if (e.value) {
 			down[i] = 1;
 			if (combo) continue;
+			if (i == 0 && zz && woke < zz && now() - zz < 10000) { menu = 1; continue; }	/* on its way to sleep: more presses must not light the screen or ask for sleep again (this clock stands still while asleep) */
 			if (i == 0 && now() - woke < 2000) { menu = 1; continue; }	/* it woke the tablet */
 			if (i == 0) hold = now() + HOLD, menu = 0;
 			for (n = 1; n < 3; n++) if ((i == 0 || i == n) && down[0] && down[n] && !sent[0] && !sent[n]) combo = n;
@@ -117,7 +118,7 @@ int main(void)
 			if (i == 0) {
 				hold = 0;
 				if (!combo && !menu && down[0]) {
-					if (last && now() - last < TWICE) last = 0, command('z');
+					if (last && now() - last < TWICE) last = 0, zz = now(), command('z');
 					else last = now(), key(KEY_POWER, 1), key(KEY_POWER, 0);
 				}
 			} else if (!combo && down[i]) { if (!sent[i]) key(K[i], 1); key(K[i], 0); }

@@ -1,12 +1,12 @@
 #!/bin/bash
 # q78-cable : the only thing the Mac's key may do on this tablet, over the USB cable (forced command in root's authorized_keys).
-#   status | check | receive NAME (package + signature as a tar on stdin; installed only if our Mac signed it) | log | reboot [bootloader]
+#   status | check | receive NAME (package + signature as a tar on stdin; installed only if our Mac signed it) | log [prev] | reboot [bootloader]
 set -o pipefail; read -r cmd arg <<< "$SSH_ORIGINAL_COMMAND"
 case $cmd in
 status) echo "kernel $(uname -r)"; pacman -Q linux-q78 q78-tablet; echo "battery $(cat /sys/class/power_supply/*/capacity 2>/dev/null | head -1)%"; B=/sys/class/power_supply/battery; echo "power $(cat $B/status), $(($(cat $B/current_now)/1000)) mA, $(($(cat $B/voltage_now)/1000)) mV, cable $(cat /sys/class/power_supply/usb/online), screen $(cat /sys/class/drm/card0-DSI-1/dpms), light $(cat /sys/class/backlight/*/brightness | head -1), bar $(upower -i /org/freedesktop/UPower/devices/DisplayDevice | awk '/state:|icon-name/{printf "%s ",$2}')"; df -h / | awk 'NR==2{print "free",$4}'
 	echo "fast apps waiting: $(systemctl --user -M tablet@ list-units 'app-q78ready-*' --state=active --plain --no-legend 2>/dev/null | awk '{sub(/^app-q78ready-/,"",$1); sub(/\.service$/,"",$1); printf "%s ",$1}'); memory free $(awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo) MB" ;;
 check) exec runuser -u tablet -- env XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus q78-check ;;
-log) journalctl -b -p warning --no-pager | tail -60 ;;
+log) if [ "$arg" = prev ]; then journalctl -b -1 --no-pager | grep -v -E 'audit|mtk-msdc' | tail -150; else journalctl -b -p warning --no-pager | tail -60; fi ;;
 receive)
 	[[ $arg =~ ^(linux-q78|q78-tablet)-[0-9A-Za-z._]+-1-aarch64\.pkg\.tar\.zst$ ]] || { echo "odd name"; exit 1; }
 	c=$(cat /sys/class/power_supply/*/capacity 2>/dev/null | head -1); [ "${c:-100}" -ge 20 ] || { echo "battery is below 20%, charge first"; exit 1; }
@@ -15,5 +15,5 @@ receive)
 	R=/var/lib/q78/repo; install -m644 "$t/$arg" $R/ && repo-add -q -R $R/q78.db.tar.gz "$R/$arg" && pacman -Sy --noconfirm --needed "${arg%-1-aarch64*}" 2>/dev/null || pacman -U --noconfirm --needed "$R/$arg" || exit 1
 	sync; echo "INSTALLED $arg" ;;
 reboot) sync; [ "$arg" = bootloader ] && exec systemctl reboot --reboot-argument=bootloader; systemctl reboot ;;
-*) echo "status | check | receive NAME | log | reboot [bootloader]"; exit 1 ;;
+*) echo "status | check | receive NAME | log [prev] | reboot [bootloader]"; exit 1 ;;
 esac

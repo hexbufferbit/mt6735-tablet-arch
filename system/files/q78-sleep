@@ -4,6 +4,10 @@
 S=/run/q78-sleep; bt(){ for h in /sys/class/rfkill/rfkill*; do [ "$(cat $h/type 2>/dev/null)" = bluetooth ] && echo $1 > $h/soft; done; }
 case $1 in
 pre)	mkdir -p $S; rm -f $S/*
+	# a sleep asked for right after waking: the wake-up work (below) must be over and the Wi-Fi chip settled first. Taking the
+	# driver out while it is still starting faults in the kernel (wlanRemove), and the tablet then never comes back.
+	for i in $(seq 60); do systemctl -q is-active q78-wake.service || break; sleep .5; done
+	w=$(cat /run/q78-woke 2>/dev/null || echo 0); n=$(cut -d. -f1 /proc/uptime); [ $((n-w)) -lt 6 ] && sleep $((6-(n-w)))
 	# right after switching on the chip is still starting; stopping it half-way leaves it unusable
 	for i in $(seq 40); do [ -d /sys/class/net/wlan0 ] && [ "$(systemctl is-active systemd-modules-load)" != activating ] && break; [ "$(cut -d. -f1 /proc/uptime)" -gt 60 ] && break; sleep .5; done
 	systemctl -q is-active bluetooth && { touch $S/bt; timeout 3 bluetoothctl show 2>/dev/null | grep -q 'Powered: yes' && touch $S/on; systemctl stop bluetooth; }
@@ -14,7 +18,7 @@ pre)	mkdir -p $S; rm -f $S/*
 post)	[ -p /run/q78-cmd ] && echo -n w > /run/q78-cmd
 	# in a unit of its own: what is still running when "sleep" ends would be ended with it
 	systemd-run -q --no-block --collect --unit=q78-wake "$0" wake ;;
-wake)	sleep 1; [ "$(cat /sys/class/udc/*/state)" = configured ] || /usr/bin/q78-usb again &
+wake)	trap 'cut -d. -f1 /proc/uptime > /run/q78-woke' EXIT; sleep 1; [ "$(cat /sys/class/udc/*/state)" = configured ] || /usr/bin/q78-usb again &
 	modprobe wlan_gen2; [ -e $S/bt ] || exit 0
 	bt 0; systemctl start bluetooth; [ -e $S/on ] || exit 0
 	for i in $(seq 12); do timeout 4 bluetoothctl power on 2>/dev/null | grep -q succeeded && break; sleep 1; bt 0; done ;;

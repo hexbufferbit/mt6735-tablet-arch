@@ -124,3 +124,10 @@ X11 apps (v2rayN) never ask for the on-screen keyboard, so `q78-navbar` has a ke
 
 ### Clipboard
 On Wayland the copied text lives in the app that copied it; "Clear all" ends that app, and paste then gives nothing (seen as "Ctrl+V does not work" in v2rayN). `q78-clip.service` (user) runs `wl-clip-persist --clipboard regular`, which takes the text over at once. Checked: copy, end the copying program, paste into v2rayN's URL field with Ctrl, V on the on-screen keyboard. squeekboard's Ctrl/Alt/Super are switches: they stay on until tapped again.
+
+### Sleep asked for again right after waking (q78-tablet 1.26)
+Several quick presses of Power (sleep, wake, sleep) once left the tablet dead until a 15 s hold. `ssh/c "log prev"` (the log of the
+start before this one) showed it: the second sleep's `rmmod wlan_gen2` ran while the wake-up work was still loading the driver, and the
+kernel faulted in `wlanRemove`. Two guards: `q78-sleep pre` waits until `q78-wake.service` is over and 6 s have passed since it ended;
+`q78-keys` ignores Power for 10 s (of awake time) after it asked for sleep, so extra presses neither light the screen nor ask again.
+The fault itself is still in the vendor driver.
