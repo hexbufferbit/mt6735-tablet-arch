@@ -99,6 +99,18 @@ no longer jumps after a restart (was 77 → 89, now 92 → 92). Internal resista
 
 The touch chip (silead gsl1688, raw grid 896 x 1664) reports a grid a little larger than the glass, and mainline has none of the vendor's correction. Measured on 2026-12-25 with 30 taps on crosses (`ssh/tmp/cal.py`, raw events with `ssh/tmp/evlog.py`): the glass spans raw x 15..871 and y 22..1661, so taps landed up to 16 px towards the middle/bottom. `files/61-q78-touch.rules` sets `LIBINPUT_CALIBRATION_MATRIX="1.0459 0 -0.0180 0 1.0150 -0.0136"`; a second 30 taps then had mean errors within 6 px. What is left is the chip's own scatter (about 5 to 15 px from tap to tap; the first sample of a touch can be 20 px off). libinput reads the matrix when the device appears, so a change needs a restart.
 
+## The drive every computer shows (q78-tablet 1.46)
+
+Finder does not know MTP, and a network share has to be opened by hand. Only a USB drive comes up by itself on every system, so `q78-usb` adds a third function to the cable, `mass_storage.0`, next to the network and MTP. It starts as an empty card slot.
+
+- A file system can be mounted on one side only. `q78-drive` (`files/q78-drive.c`, static, 92 KB of memory) hands the image over: cable set up by a computer -> unmounted on the tablet, put into the slot; ejected, or the cable out for 3 s -> taken out, mounted as `~/Shared`, freed blocks given back with `fstrim`. A charger never sets the cable up, so the folder stays on the tablet.
+- A file in `~/Shared` that is still open keeps the drive on the tablet until it is closed.
+- While the computer has the drive the bare folder is `chattr +i`: nothing can be put where it would be hidden later.
+- The image is `/home/.q78/drive.img`: 4 GB exFAT behind an MBR (partition at 1 MiB), sparse, without copy-on-write, outside the restore points. `q78-drive-new` lays it the first time from `/usr/share/q78/drive.img.zst` and never touches an existing one.
+- No password: whoever has the tablet and a cable can read the drive (as with MTP).
+- Trying it: the test system's cable (`mainline/k/usb.sh`) has the same empty slot; `Q78_STATE=/run/st` makes `q78-drive` read the cable's state from a file.
+- Tried on macOS only. Windows and Linux get the same standard drive but have not been tried.
+
 ## On-screen keyboard
 
 squeekboard reads layouts only from `~/.local/share/squeekboard/keyboards`, and colours only as GTK 3 user CSS, so `q78-tablet.install` copies `/usr/share/q78/keyboards/*` there and adds an `@import` of `/usr/share/q78/osk.css` to `~/.config/gtk-3.0/gtk.css`.

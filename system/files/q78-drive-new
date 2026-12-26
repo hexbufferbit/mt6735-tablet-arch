@@ -1,0 +1,10 @@
+#!/bin/sh
+# q78-drive-new : the first time, lays the empty drive (4 GB, takes only as much room as is in it) and its folder. An existing one is never touched.
+I=/home/.q78/drive.img; M=/home/tablet/Shared; [ -d /home/tablet ] || exit 1
+if [ ! -e $I ]; then
+	mkdir -p -m 700 /home/.q78; chattr +C /home/.q78 2>/dev/null	# written in place: no copies on write
+	zstd -dqf --sparse /usr/share/q78/drive.img.zst -o $I.new && chmod 600 $I.new && sync $I.new && mv $I.new $I || exit 1
+fi
+# the bare folder takes nothing: what is put there while the computer has the drive would be hidden afterwards
+mountpoint -q $M || { [ -d $M ] || mkdir $M; [ -n "$(ls -A $M)" ] || chattr +i $M 2>/dev/null; }
+exit 0

@@ -1,0 +1,9 @@
+[Unit]
+Description=The folder "Shared" as a USB drive on any computer
+After=q78-usb.service
+RequiresMountsFor=/home
+[Service]
+ExecStartPre=/usr/bin/q78-drive-new
+ExecStart=/usr/bin/q78-drive
+Restart=on-failure
+RestartSec=5
