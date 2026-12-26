@@ -187,12 +187,12 @@ Both are set on the page **Tablet** (home page) and kept in `/var/lib/q78/keys`;
 ### An interrupted install left pacman locked (1.38)
 A time limit on the Mac cut the cable session while pacman ran its last hooks; `/var/lib/pacman/db.lck` stayed and the next package was refused. `receive` now installs in a unit of its own (`q78-receive`), which finishes without the Mac; `installed` shows how it went. A leftover lock is removed at start (`r!` in `q78-memory.conf`). By hand, when no pacman runs: `sudo rm /var/lib/pacman/db.lck`.
 
-## Home pages, widgets, see-through terminal (q78-tablet 1.41)
-The home page has two pages (libhandy's carousel; `Handy.init()` is needed or it ignores fingers): chosen apps and widgets, then all apps. A swipe that begins on an icon or button is noticed by a gesture of our own, because those keep the finger. Widgets, emoji and the row over the keyboard are in `/usr/lib/q78/q78_home.py`; the choice is kept in `~/.config/q78/home.json`, notes in `~/.local/share/q78/notes.txt`. The set follows omamobile's home; the code is our own.
+## The home page, tiling, see-through terminal (q78-tablet 1.43)
+After dwm and dmenu, inside phosh, so that its top bar, lock screen and keyboard stay: one status line (processor, memory, storage), a search field, and all apps in one list, pinned ones first (hold an app to pin or remove it). Enter opens the marked result. The two pages with widgets of 1.41 are gone; notes written there stay in `~/.local/share/q78/notes.txt`. At rest bar and home take 3 ms of processor a second (19 before) and 95 MB.
 
-- **Weather** asks open-meteo.com, and only after a city was typed in: the place rounded to 0.01 degree, every 30 minutes while the page is seen.
-- **Keyboard row** (Paste, Emoji, Hide) is a layer-shell window on the BOTTOM layer, so the keyboard gets its place first and the row lies on top of it. An emoji goes in by way of the clipboard, and the text that was copied before comes back.
-- GTK leaves a dark box (its text handle) when a field is tapped; the first tap is therefore taken by the page, which gives the field the focus and asks for the keyboard itself.
+**Tiling.** The fourth button shows the layout, as in dwm: `[M]` every app fills the screen, `[]=` the two apps used last share it, the newest left. In `[]=` a new app is placed by itself, and when one is closed the other fills the screen again. phoc knows only halves, so there are never more than two. The choice is kept in `~/.config/q78/home.json` (`tile`).
+
+**Row over the keyboard** (Paste, Emoji, Hide): a layer-shell window on the BOTTOM layer, so the keyboard gets its place first and the row lies on top of it. An emoji goes in by way of the clipboard, and the text copied before comes back.
 
 **The blurred terminal.** phoc cannot blur, and Console lets its background through only in windows that are not full size. Three parts:
 1. `q78-console-ui` takes the window's description out of `/usr/bin/kgx`, drops that condition and stores it in `/usr/lib/q78/console`; Console is started with `G_RESOURCE_OVERLAYS` (D-Bus service in `/usr/local/share`). A pacman hook repeats it after each update of Console; if the text is not as expected, the terminal is simply opaque.
@@ -214,5 +214,11 @@ GTK 4 gets no GL context on this graphics chip and draws with the processor, so 
 ### dconf update ends the session (1.41)
 `dconf update` tells every program that everything may have changed. phosh's dark-mode button then asks `org.gnome.settings-daemon.plugins.color` for a key it does not have, GLib aborts, and phosh takes all apps with it. Single changes (night light, dark mode) are harmless. The package runs `dconf update` only when phosh is not running; otherwise `greetd.service.d/q78-dconf.conf` does it at the next start.
 
-### Opening the top bar (1.42)
-phosh's bar is 32 px (4 mm) high and opens only when the finger starts on it. A pull is also lost now and then while the keyboard is folding away, because the screen is laid out anew under the finger. Two more ways in, both by phosh's own shortcut Super+M (letter `n` to `/run/q78-cmd`): a finger drawn down anywhere on the home page, and holding the Home button in any app.
+### Opening the top bar without touching what is under it (1.42, 1.43)
+phosh's bar is 32 px (4 mm) high, so a pull often begins below it, on the page. Four things follow from that:
+- A finger drawn down on the home page belongs to the bar: nothing under it is pressed, and the bar opens (Super+M, letter `n` to `/run/q78-cmd`) when the finger leaves, so that it is not on the bar's page by then. Holding the Home button opens it in any app.
+- The search field takes the keyboard when the finger leaves, and only if it did not move. It used to do so at the first contact, and a pull that began there brought search and keyboard up under the bar.
+- The line above the buttons is phosh's handle for its own overview, a second search and a second list. An unseen overlay window (`q78-guard`) keeps fingers off it.
+- While the bar's page is open no window is the active one; the guard is hidden then, and a swipe from the bottom edge puts the page away.
+
+`ssh/tmp/drag.py` and `tap.py` imitate a finger; their pictures showed all of this only once a pull began on the search field.

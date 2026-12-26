@@ -6,13 +6,13 @@ from gi.repository import Gdk,GdkPixbuf,Gio,GLib,Gtk,Pango,GtkLayerShell as L
 
 CONF=os.path.expanduser('~/.config/q78/home.json'); CACHE=os.path.expanduser('~/.cache/q78'); NOTES=os.path.expanduser('~/.local/share/q78/notes.txt')
 def write(path,text):
-    os.makedirs(os.path.dirname(path),exist_ok=True)
-    with open(path+'.new','w') as f: f.write(text)
-    os.replace(path+'.new',path)
+    os.makedirs(os.path.dirname(path),exist_ok=True); new=f'{path}.{threading.get_ident()}'      # two threads may write at once
+    with open(new,'w') as f: f.write(text)
+    os.replace(new,path)
 def read(path,otherwise):
     try: return json.load(open(path))
     except (OSError,ValueError): return otherwise
-conf={'widgets':['weather','calendar','notes','music'],'first':None,'city':None}
+conf={'widgets':['weather','calendar','notes','music'],'first':None,'city':None,'tile':False}
 _c=read(CONF,{}); conf.update({k:v for k,v in _c.items() if k in conf} if isinstance(_c,dict) else {})
 def keep(**k): conf.update(k); write(CONF,json.dumps(conf,ensure_ascii=False,indent=1))
 
@@ -35,9 +35,17 @@ def reveal(w):
     return False
 def typed(w):
     """takes the keyboard only once it is tapped, so that going home never brings the on-screen keyboard up"""
-    def press(e,_):
+    at=[None]
+    def press(e,v):
         if e.has_focus(): return False
-        e.set_can_focus(True); e.grab_focus(); isinstance(e,Gtk.Entry) and e.set_position(-1); show(); [GLib.timeout_add(t,reveal,e) for t in(700,1500)]; return True      # taken here: GTK would leave a dark box, its text handle, on the page
+        at[0]=(v.x_root,v.y_root); return True      # taken here: GTK would leave a dark box, its text handle, on the page
+    def release(e,v):
+        # only a tap: a finger that moves on is pulling the top bar, and must not bring the keyboard up under it
+        p,at[0]=at[0],None
+        if not p: return False
+        if abs(v.x_root-p[0])<20 and abs(v.y_root-p[1])<20: e.set_can_focus(True); e.grab_focus(); isinstance(e,Gtk.Entry) and e.set_position(-1); show(); [GLib.timeout_add(t,reveal,e) for t in(700,1500)]
+        return True
+    w.connect('button-release-event',release)
     w.set_can_focus(False); w.connect('button-press-event',press); return w
 
 class Card(Gtk.Box):
@@ -226,4 +234,4 @@ def blur(path):
     except OSError: pass
     B=GdkPixbuf.InterpType.BILINEAR; p=GdkPixbuf.Pixbuf.new_from_file(path); w,h=p.get_width(),p.get_height(); k=40/min(w,h)
     for s in(1,2,1,4,1,8): p=p.scale_simple(max(1,round(w*k*s)),max(1,round(h*k*s)),B)
-    os.makedirs(CACHE,exist_ok=True); p.savev(out+'.new','png',[],[]); os.replace(out+'.new',out); write(mark,now); return out
+    os.makedirs(CACHE,exist_ok=True); new=f'{out}.{threading.get_ident()}'; p.savev(new,'png',[],[]); os.replace(new,out); write(mark,now); return out

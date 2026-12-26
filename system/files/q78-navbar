@@ -8,10 +8,9 @@ import cairo,gi
 sys.path.insert(0,'/usr/lib/q78')
 HOME='q78-home'
 import warnings; warnings.simplefilter('ignore')
-gi.require_version('Gtk','3.0'); gi.require_version('Gdk','3.0'); gi.require_version('GtkLayerShell','0.1'); gi.require_version('Handy','1')
-from gi.repository import Gdk,GdkPixbuf,Gio,GLib,Gtk,Pango,PangoCairo,Handy,GtkLayerShell as L
+gi.require_version('Gtk','3.0'); gi.require_version('Gdk','3.0'); gi.require_version('GtkLayerShell','0.1')
+from gi.repository import Gdk,GdkPixbuf,Gio,GLib,Gtk,Pango,PangoCairo,GtkLayerShell as L
 import q78_home as H
-Handy.init()
 
 signal.signal(signal.SIGUSR1,signal.SIG_IGN)      # until the power menu exists
 def send(c):
@@ -38,12 +37,20 @@ class Windows:
     def apps(self): return [(o,w) for o,w in self.win.items() if not w['parent'] and w['app']!=HOME]
     def home(self): return next((o for o,w in self.win.items() if w['app']==HOME),None)
     def at_home(self): o=self.home(); return o is not None and 2 in self.win[o]['state']
-    def split(self):
-        """the two apps used last, next to each other"""
-        two=sorted(self.apps(),key=lambda x: -x[1].get('used',0))[:2]
-        if len(two)<2: return
-        (l,_),(r,_)=two; step=[lambda: self.activate(l),lambda: send('['),lambda: self.activate(r),lambda: send(']')]
+    busy=0
+    def arrange(self):
+        """[]= : the newest app left, the one used before it right; a single app fills the screen. [M] : all fill it"""
+        if self.busy: GLib.source_remove(self.busy)
+        self.busy=GLib.timeout_add(500,self.place)
+    def place(self):
+        self.busy=0; two=sorted(self.apps(),key=lambda x: -x[1].get('used',0))[:2]
+        if not H.conf['tile'] or len(two)<2:
+            for o,w in self.apps():
+                if 0 not in w['state']: self.put(o,0)
+            return False
+        (l,_),(r,_)=two; step=[lambda: self.activate(r),lambda: send(']'),lambda: self.activate(l),lambda: send('[')]      # the newest one last: it stays in use
         for n,f in enumerate(step): GLib.timeout_add(1+n*350,lambda f=f: f() and False)
+        return False
     def close_top(self):
         for o,w in self.apps():
             if 2 in w['state']: self.close(o); return
@@ -72,12 +79,13 @@ class Windows:
             elif op==7: w['parent']=struct.unpack('<I',b)[0]
             elif op==6:
                 del self.win[o]; self.put(o,7); self.changed()
-                if w['app'] and w['app']!=HOME and not w['parent']: GLib.timeout_add(1500,end,w['app'])
+                if w['app'] and w['app']!=HOME and not w['parent']: GLib.timeout_add(1500,end,w['app']); H.conf['tile'] and not self.at_home() and self.arrange()
             elif op==5:
                 if w['new'] and not w['parent'] and 0 not in w['state'] and 3 not in w['state']: self.put(o,0)
                 on=2 in w['state']
                 if on and not w.get('on'): w['used']=time.monotonic()
                 if w['new'] and not w['parent'] and not on: self.activate(o)
+                if w['new'] and not w['parent'] and w['app']!=HOME and H.conf['tile']: w['used']=time.monotonic(); self.arrange()
                 w['new']=False; w['on']=on; self.changed()
 
 css=Gtk.CssProvider(); css.load_from_data(b'''window.bar{background:#0b0e13} window.sheet{background:rgba(0,0,0,.45)}
@@ -88,18 +96,12 @@ css=Gtk.CssProvider(); css.load_from_data(b'''window.bar{background:#0b0e13} win
  .card button.on{background:rgba(23,147,209,.22)} .card button.all{background:rgba(255,255,255,.08);min-height:48px;font-weight:700} .card button:active{background:rgba(23,147,209,.5)} window.vpn{background:transparent} .vpn label{font-size:12px;font-weight:700} .vpn{color:#4cc2ff}
  window.home,.home scrolledwindow,.home viewport,.home flowbox{background:none}
  window.opening{background:transparent} .opening .card{background:rgba(20,26,34,.94);border-radius:26px;padding:16px} .opening label{color:#e8edf3;font-weight:600}
- .home label{color:#e8edf3} .home label.name{font-size:14px;text-shadow:0 1px 3px #000} .home label.time{font-size:64px;font-weight:200}
- .home button{background:none;border:none;box-shadow:none;border-radius:20px;padding:12px 4px} .home button:active,.home button.wait{background:rgba(23,147,209,.35)}
- .home button.stats{background:rgba(20,26,34,.72);border-radius:20px;padding:12px 14px} .home .stats label{font-size:14px;font-weight:600} .home .stats .val{color:#9fb3c4}
- .stats levelbar block{min-height:4px;border:none;border-radius:4px;background:rgba(255,255,255,.12)} .stats levelbar block.filled{background:#1793d1}
- .home entry{background:rgba(20,26,34,.72);border:1px solid rgba(255,255,255,.08);border-radius:99px;min-height:44px;padding:0 16px;color:#e8edf3;box-shadow:none;font-size:16px;caret-color:#4cc2ff} .home entry:focus{border-color:#1793d1}
+ .home label{color:#e8edf3} .home label.name{font-size:17px;font-weight:500} .home label.line,.bar button label{font-family:monospace;font-size:14px;font-weight:600} .home label.line{color:#9fb3c4}
+ .home button{background:none;border:none;box-shadow:none;border-radius:10px;padding:0 14px;min-height:58px} .home button:active,.home button.wait{background:rgba(23,147,209,.35)} .home button.hit{background:#1793d1}
+ .home entry{background:rgba(20,26,34,.72);border:1px solid rgba(255,255,255,.10);border-radius:10px;min-height:52px;padding:0 16px;color:#e8edf3;box-shadow:none;font-size:16px;caret-color:#4cc2ff} .home entry:focus{border-color:#1793d1}
  cursor-handle{opacity:0;background:none;border:none;box-shadow:none;-gtk-icon-source:none}
  .pick button{min-height:40px;padding:0 6px;border-radius:12px;background:rgba(255,255,255,.07)} .pick button:checked{background:#1793d1;color:#fff}
- .home button.round,.keyrow button.round{padding:0;min-width:40px;min-height:40px;border-radius:99px;color:#d7dde6}
- .home .widget{background:rgba(20,26,34,.72);border-radius:20px;padding:14px 16px} .widget label{font-size:15px} .widget .head{font-size:14px;font-weight:600;color:#9fb3c4} .widget image{color:#d7dde6} .widget .dim{font-size:13px;color:#9fb3c4}
- .widget .big{font-size:40px;font-weight:300} .widget .title{font-weight:600} .widget .day{font-size:13px} .widget .rest{color:#e08a83} .widget .other{color:rgba(232,237,243,.28)} .widget .today{background:#1793d1;color:#fff;border-radius:99px;font-weight:700}
- .widget textview,.widget textview text{background:none;color:#e8edf3;font-size:15px;caret-color:#4cc2ff} .home button.edit{padding:6px 20px;min-height:32px;border-radius:99px;color:#9fb3c4}
- carouselindicatordots{color:#e8edf3;padding:6px}
+ .keyrow button.round{padding:0;min-width:40px;min-height:40px;border-radius:99px;color:#d7dde6}
  window.keyrow{background:#1b1a2e} .keyrow button{background:#3a3966;border:none;box-shadow:none;border-radius:8px;min-height:38px;padding:0 8px;color:#fff;font-weight:600} .keyrow button:active{background:#6c6ab0} .keyrow flowbox{background:none} .keyrow .emoji button{background:none;font-size:26px;font-weight:400;min-height:44px;padding:0}
  .sheet .ask{color:#e8edf3;padding:14px} .sheet .warn{background:#a8322a;color:#fff} .none{padding:22px;color:#9aa6b2}''')
 def appinfo(a):
@@ -172,7 +174,7 @@ class Ask(Gtk.Window):
         self.show_all()
     def about(self,i):
         if self.busy: return
-        self.i=i; self.opened=time.monotonic(); self.page(i.get_display_name(),('Open',lambda: (self.hide(),home.launch(None,i)),None),('Take off the first page' if home.is_first(i) else 'Put on the first page',lambda: (self.hide(),home.put_first(i)),None),('Uninstall',lambda: self.run('check',self.checked),None),('Cancel',self.hide,None))
+        self.i=i; self.opened=time.monotonic(); self.page(i.get_display_name(),('Open',lambda: (self.hide(),home.launch(None,i)),None),('Unpin' if home.is_first(i) else 'Pin to the top',lambda: (self.hide(),home.put_first(i)),None),('Uninstall',lambda: self.run('check',self.checked),None),('Cancel',self.hide,None))
     def run(self,what,then):
         self.busy=True; self.page(('Removing ' if what=='remove' else 'Looking at ')+self.i.get_display_name()+'…')
         c=(['pkexec'] if what=='remove' else [])+['/usr/bin/q78-uninstall',what,self.i.get_filename()]; p=Gio.Subprocess.new(c,Gio.SubprocessFlags.STDOUT_PIPE|Gio.SubprocessFlags.STDERR_MERGE)
@@ -246,21 +248,6 @@ class Tablet(Fast):
             t=v.get('TimeToEmpty') or v.get('TimeToFull'); w='until empty' if v.get('TimeToEmpty') else 'until full'
             self.left.set_markup(f"<b>Battery {v.get('Percentage',0):.0f}%</b>\n<small><span alpha=\"70%\">"+(f'about {t//3600} h {t%3600//60:02d} min {w}, as it is used now' if t else 'time left not known yet')+'</span></small>')
         Gio.bus_get_sync(Gio.BusType.SYSTEM,None).call('org.freedesktop.UPower','/org/freedesktop/UPower/devices/DisplayDevice','org.freedesktop.DBus.Properties','GetAll',GLib.Variant('(s)',('org.freedesktop.UPower.Device',)),None,Gio.DBusCallFlags.NONE,3000,None,got)
-
-class Edit(Fast):
-    """which widgets the home page shows, and their order"""
-    def open(self):
-        for c in self.card.get_children(): c.destroy()
-        t=Gtk.Label(xalign=0,wrap=True,max_width_chars=40,margin=8); t.set_markup('<b>Widgets</b>\n<small><span alpha="70%">Choose what the first page shows. The arrow moves one forward.</span></small>'); self.card.pack_start(t,False,False,0)
-        on=[n for n in H.conf['widgets'] if n in H.WIDGETS]; order=on+[n for n in H.WIDGETS if n not in on]
-        def put(l): H.keep(widgets=l); home.board.fill(); self.open()
-        for n in order:
-            h=Gtk.Box(spacing=14,margin_start=8,margin_end=8); h.pack_start(H.icon(H.WIDGETS[n].ICON,24),False,False,0); h.pack_start(Gtk.Label(label=H.WIDGETS[n].NAME,xalign=0),True,True,0)
-            if n in on and on.index(n): k=on.index(n); u=Gtk.Button.new_from_icon_name('go-up-symbolic',Gtk.IconSize.LARGE_TOOLBAR); u.set_can_focus(False); u.connect('clicked',lambda _,k=k: put(on[:k-1]+[on[k],on[k-1]]+on[k+1:])); h.pack_start(u,False,False,0)
-            s=Gtk.Switch(active=n in on,valign=Gtk.Align.CENTER); s.set_can_focus(False); s.connect('notify::active',lambda s,_,n=n: GLib.idle_add(lambda: put(on+[n] if s.get_active() else [x for x in on if x!=n]) and False)); h.pack_start(s,False,False,0); h.set_size_request(-1,56); self.card.pack_start(h,False,False,0)
-        if H.conf['city']:
-            b=Gtk.Button(label='Weather: forget '+H.conf['city']['name']); b.set_can_focus(False); b.connect('clicked',lambda *_: (H.keep(city=None),(w:=home.board.have.get('weather')) and w.ask(),self.open())); self.card.pack_start(b,False,False,0)
-        b=Gtk.Button(label='Done'); b.set_can_focus(False); b.get_style_context().add_class('all'); b.connect('clicked',lambda *_: self.hide()); self.card.pack_start(b,False,False,0); self.show_all()
 
 class Power(Gtk.Window):
     """hold the power key: sleep, screen off, restart, power off"""
@@ -343,99 +330,53 @@ class Opening(Gtk.Window):
         g=d[-(len(d)//3*3-60):][1::3]; m=max(set(g),key=g.count) if g else 0      # share of pixels that differ from the commonest shade
         if g and sum(abs(x-m)>14 for x in g)>len(g)*.004: self.end()
 
-class Stats(Gtk.Button):
-    """processor, memory, battery, storage; tap for the full monitor"""
-    def __init__(self):
-        super().__init__(halign=Gtk.Align.START,valign=Gtk.Align.START,margin_top=14,margin_bottom=14); self.set_can_focus(False); self.get_style_context().add_class('stats'); self.set_size_request(-1,176)
-        g=Gtk.Grid(column_spacing=8,row_spacing=2); self.add(g); self.row={}; self.old=None
-        for n,k in enumerate(('CPU','RAM','Battery','Storage')):
-            a,b,c=Gtk.Label(label=k,xalign=0),Gtk.Label(xalign=1,hexpand=True),Gtk.LevelBar(max_value=100); c.set_size_request(196,5)
-            for o in(c.offsets if hasattr(c,'offsets') else ('low','high','full')): c.remove_offset_value(o)
-            b.get_style_context().add_class('val'); g.attach(a,0,n*2,1,1); g.attach(b,1,n*2,1,1); g.attach(c,0,n*2+1,2,1); self.row[k]=(b,c)
-        self.bat=next((d for d in glob.glob('/sys/class/power_supply/*') if self.rd(d+'/type')=='Battery'),None)
-    @staticmethod
-    def rd(f,d=''):
-        try: return open(f).read().strip()
-        except OSError: return d
-    def set(self,k,t,v): b,c=self.row[k]; b.set_text(t); c.set_value(max(0,min(100,v)))
+class Status(Gtk.Label):
+    """one line, like dwm's: processor, memory, storage"""
+    def __init__(self): super().__init__(xalign=0); self.get_style_context().add_class('line'); self.old=None
     def update(self):
-        v=list(map(int,self.rd('/proc/stat').splitlines()[0].split()[1:9])); t,idle=sum(v),v[3]+v[4]
-        if self.old and t>self.old[0]:
-            u=100*(1-(idle-self.old[1])/(t-self.old[0])); f=max([int(self.rd(x,'0')) for x in glob.glob('/sys/devices/system/cpu/cpu[0-9]*/cpufreq/scaling_cur_freq')]+[0]); self.set('CPU',f'{u:.0f}% · {f/1e6:.2f} GHz',u)
-        self.old=(t,idle); m={l.split(':')[0]:int(l.split()[1]) for l in self.rd('/proc/meminfo').splitlines()}; u=m['MemTotal']-m['MemAvailable']
-        self.set('RAM',f"{u/1048576:.1f} / {m['MemTotal']/1048576:.1f} GB",100*u/m['MemTotal'])
-        if self.bat:
-            r=lambda n:int(self.rd(f'{self.bat}/{n}','0') or 0); c=r('capacity'); w=abs(r('power_now') or r('current_now')*r('voltage_now')//1000000)/1e6; st=self.rd(self.bat+'/status')
-            self.set('Battery',f'{c}%'+(' · ' if st=='Full' else ' · +' if r('current_now')>0 else ' · −')+f'{w:.1f} W',c)
-        d=os.statvfs('/'); a,f=d.f_blocks*d.f_frsize/1e9,d.f_bavail*d.f_frsize/1e9; self.set('Storage',f'{f:.1f} GB free',100*(1-f/a))
-
-class Clock(Gtk.DrawingArea):
-    """a dial with the battery round its edge, the time, and the date"""
-    def __init__(self):
-        super().__init__(hexpand=True,margin_top=14,margin_bottom=14); self.set_size_request(430,176); self.connect('draw',self.paint)
-    def paint(self,_,c):
-        n=GLib.DateTime.new_now_local(); w,h=self.get_allocated_width(),self.get_allocated_height(); r=h/2-12; x,y=h/2,h/2; T=2*math.pi
-        def text(t,px,py,size,rgb,font='Vazirmatn',bold=False):
-            l=self.create_pango_layout(t); l.set_font_description(Pango.FontDescription(f"{font} {'Bold ' if bold else ''}{size}px")); c.set_source_rgb(*rgb); c.move_to(px,py-l.get_pixel_size()[1]/2); PangoCairo.show_layout(c,l); return l.get_pixel_size()[0]
-        R=26; c.new_path()
-        for a,b,s in((w-R,R,-T/4),(w-R,h-R,0),(R,h-R,T/4),(R,R,T/2)): c.arc(a,b,R,s,s+T/4)
-        c.close_path(); c.set_source_rgba(.08,.10,.13,.72); c.fill()
-        c.arc(x,y,r-9,0,T); c.set_source_rgba(0,0,0,.35); c.fill()
-        c.set_line_width(5); c.set_line_cap(cairo.LineCap.ROUND); c.arc(x,y,r,0,T); c.set_source_rgba(1,1,1,.09); c.stroke()
-        b=int(Stats.rd(next(iter(d for d in glob.glob('/sys/class/power_supply/*') if Stats.rd(d+'/type')=='Battery'),'')+'/capacity','0') or 0)
-        c.arc(x,y,r,-T/4,-T/4+T*b/100); c.set_source_rgb(*((.09,.58,.82) if b>20 else (.92,.35,.30))); c.stroke()
-        for i in range(60):
-            a=T*i/60; k=i%5==0; c.set_line_width(2.4 if k else 1); c.set_source_rgba(1,1,1,.75 if k else .22); q=r-14; e=q-(9 if k else 4)
-            c.move_to(x+q*math.sin(a),y-q*math.cos(a)); c.line_to(x+e*math.sin(a),y-e*math.cos(a)); c.stroke()
-        H,M=n.get_hour(),n.get_minute()
-        for a,l,wd,rgb in((T*((H%12)+M/60)/12,r*.48,5.5,(.95,.97,1)),(T*M/60,r*.68,3.6,(.30,.76,1))):
-            c.set_line_width(wd); c.set_source_rgb(*rgb); c.move_to(x-7*math.sin(a),y+7*math.cos(a)); c.line_to(x+l*math.sin(a),y-l*math.cos(a)); c.stroke()
-        c.arc(x,y,5,0,T); c.set_source_rgb(.30,.76,1); c.fill(); c.arc(x,y,2,0,T); c.set_source_rgb(.05,.07,.1); c.fill()
-        q=h+14; text(n.format('%H:%M'),q,h*.38,62,(.96,.98,1),'Roboto Light'); text(n.format('%A, %e %B').replace('  ',' '),q,h*.71,18,(.30,.76,1))
-
+        try:
+            v=list(map(int,open('/proc/stat').readline().split()[1:9])); t,idle=sum(v),v[3]+v[4]; m={l.split(':')[0]:int(l.split()[1]) for l in open('/proc/meminfo')}; d=os.statvfs('/')
+        except (OSError,ValueError): return
+        u=100*(1-(idle-self.old[1])/(t-self.old[0])) if self.old and t>self.old[0] else 0; self.old=(t,idle)
+        self.set_text(f"cpu {u:2.0f}%   ram {(m['MemTotal']-m['MemAvailable'])/1048576:.1f}/{m['MemTotal']/1048576:.1f}G   disk {d.f_bavail*d.f_frsize/1e9:.1f}G free")
 
 TERM=('org.gnome.console','kgx')
 class Home(Gtk.Window):
-    """wallpaper, clock, all apps; hold an app to remove it"""
+    """wallpaper, a search field and the list of apps, like dmenu; hold an app to pin or remove it"""
     def __init__(self):
         super().__init__(); self.set_app_paintable(True); self.get_style_context().add_class('home'); self.set_title('Home'); self.set_decorated(False); self.connect('delete-event',lambda *_: True)   # an ordinary window that is always there
         self.pic=None; self.size=None; self.small=self.growing=self.soft=False; self.haze=None; self.wait=0; self.connect('draw',self.paint); self.connect('size-allocate',self.sized)
         self.icons=Gio.Settings.new('org.gnome.desktop.interface'); self.wall=Gio.Settings.new('org.gnome.desktop.background')
         self.wall.connect('changed',lambda *_: setattr(self,'size',None)); self.mon=Gio.AppInfoMonitor.get(); self.stale=True; self.mon.connect('changed',self.changed); self.late=0
-        self.face=Clock(); self.minute=None
-        self.top=Gtk.Box(spacing=14,margin_start=20,margin_end=20); self.v=Gtk.Box(orientation=Gtk.Orientation.VERTICAL); self.v.pack_start(self.top,False,False,0)
+        self.line=Status(); self.line.set_margin_start(24); self.line.set_margin_top(18); self.line.set_margin_bottom(10); self.v=Gtk.Box(orientation=Gtk.Orientation.VERTICAL); self.v.pack_start(self.line,False,False,0)
         # find an app: the field takes the keyboard only once it is tapped, so that going home never brings the keyboard up
         self.find=Gtk.Entry(placeholder_text='Search apps',margin_start=20,margin_end=20); self.find.set_can_focus(False); self.find.set_icon_from_icon_name(Gtk.EntryIconPosition.PRIMARY,'system-search-symbolic')
         H.typed(self.find); self.find.connect('changed',self.found); self.find.connect('activate',self.first)
         self.find.connect('icon-release',lambda e,p,_: p==Gtk.EntryIconPosition.SECONDARY and self.unfind()); self.v.pack_start(self.find,False,False,0)
-        flow=lambda: Gtk.FlowBox(homogeneous=True,selection_mode=Gtk.SelectionMode.NONE,min_children_per_line=4,max_children_per_line=9,row_spacing=8,valign=Gtk.Align.START,margin=16)
-        self.firsts=flow(); self.grid=flow(); self.board=H.Board(lambda: edit.open())
-        def page(w):
-            sc=Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER,hexpand=True,vexpand=True); sc.add(w); sc.get_child().set_shadow_type(Gtk.ShadowType.NONE); return sc
-        one=Gtk.Box(orientation=Gtk.Orientation.VERTICAL); one.pack_start(self.firsts,False,False,0); one.pack_start(self.board,False,False,0)
-        e=Gtk.Button(label='Edit widgets',halign=Gtk.Align.CENTER,margin_bottom=8); e.set_can_focus(False); e.get_style_context().add_class('edit'); e.connect('clicked',lambda *_: edit.open()); one.pack_start(e,False,False,0)
-        self.pages=Handy.Carousel(allow_mouse_drag=True,animation_duration=200); self.one,self.two=page(one),page(self.grid); self.pages.insert(self.one,0); self.pages.insert(self.two,1); self.v.pack_start(self.pages,True,True,0)
-        # a swipe that begins on an icon or a button: those keep the finger, so the carousel does not move by itself
-        self.swipe=g=Gtk.GestureDrag.new(self.pages); g.set_propagation_phase(Gtk.PropagationPhase.CAPTURE); g.took=False
-        def moved(g,x,y):
-            if not g.took and abs(x)>50 and abs(x)>2*abs(y) and self.pages.get_position()%1==0: g.took=True; g.set_state(Gtk.EventSequenceState.CLAIMED); self.pages.scroll_to(self.two if x<0 else self.one)
-        g.connect('drag-begin',lambda g,*_: setattr(g,'took',False)); g.connect('drag-update',moved)
-        # a finger drawn down anywhere on this page opens the top bar: the bar itself is only 4 mm high
-        self.fall=f=Gtk.GestureDrag.new(self); f.set_propagation_phase(Gtk.PropagationPhase.CAPTURE); f.took=False
-        def begun(f,x,y): f.took=(self.one if self.pages.get_position()<.5 else self.two).get_vadjustment().get_value()>0      # first back to the top of a long page
+        self.grid=Gtk.FlowBox(homogeneous=True,selection_mode=Gtk.SelectionMode.NONE,min_children_per_line=2,max_children_per_line=3,row_spacing=2,column_spacing=8,valign=Gtk.Align.START,margin_start=16,margin_end=16,margin_top=12,margin_bottom=12)
+        self.roll=Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER,hexpand=True,vexpand=True); self.roll.add(self.grid); self.roll.get_child().set_shadow_type(Gtk.ShadowType.NONE); self.v.pack_start(self.roll,True,True,0)
+        # phosh's bar is only 4 mm high, so a pull often begins on this page. Such a finger belongs to the bar: nothing under it is
+        # pressed, and the bar opens when the finger leaves, so that it is not on the bar's page by then
+        self.fall=f=Gtk.GestureDrag.new(self); f.set_propagation_phase(Gtk.PropagationPhase.CAPTURE); f.mine=f.off=False
+        def begun(f,x,y): f.mine=False; f.off=self.roll.get_vadjustment().get_value()>0 and y>150      # a list that was moved goes back first
         def fell(f,x,y):
-            if not f.took and not g.took and y>70 and y>2*abs(x): f.took=True; f.set_state(Gtk.EventSequenceState.CLAIMED); osk_down(); send('n')
-        f.connect('drag-begin',begun); f.connect('drag-update',fell)
-        self.v.pack_start(Handy.CarouselIndicatorDots(carousel=self.pages),False,False,0)
-        self.stats=Stats(); self.stats.connect('clicked',lambda b: self.launch(b,appinfo('io.missioncenter.MissionCenter')) if appinfo('io.missioncenter.MissionCenter') else None)
-        self.top.pack_start(self.stats,False,False,0); self.top.pack_start(self.face,True,True,0); self.add(self.v); self.v.show_all(); GLib.timeout_add_seconds(2,self.clock)
+            if not f.off and not f.mine and y>24 and y>2*abs(x): f.mine=True; f.set_state(Gtk.EventSequenceState.CLAIMED)
+        def left(f,x,y):
+            if f.mine and y>60: osk_down(); send('n')
+            f.mine=False
+        f.connect('drag-begin',begun); f.connect('drag-update',fell); f.connect('drag-end',left)
+        self.add(self.v); self.v.show_all(); GLib.timeout_add_seconds(3,self.clock)
+    def hits(self):
+        """what the typed words match; an app whose name begins with them goes first"""
+        t=self.find.get_text().strip().lower()
+        return sorted((c.get_child() for c in self.grid.get_children() if all(x in c.get_child().words for x in t.split())),key=lambda b: not b.words.startswith(t)) if t else []
     def found(self,*_):
         t=self.find.get_text().strip().lower(); self.find.set_icon_from_icon_name(Gtk.EntryIconPosition.SECONDARY,'edit-clear-symbolic' if t else None)
-        self.grid.set_filter_func((lambda c: all(x in c.get_child().words for x in t.split())) if t else None)
-        if t: self.pages.scroll_to_full(self.two,0)      # what is found is on the page of all apps
+        self.grid.set_filter_func((lambda c: all(x in c.get_child().words for x in t.split())) if t else None); hit=self.hits()
+        for c in self.grid.get_children(): (c.get_child().get_style_context().add_class if hit and c.get_child() is hit[0] else c.get_child().get_style_context().remove_class)('hit')      # what Enter opens
+        self.roll.get_vadjustment().set_value(0)
     def first(self,*_):
-        t=self.find.get_text().strip().lower(); hit=[c.get_child() for c in self.grid.get_children() if t and all(x in c.get_child().words for x in t.split())]
-        hit.sort(key=lambda b: not b.words.startswith(t))      # an app whose name begins with it goes first
+        hit=self.hits()
         if hit: self.unfind(); self.launch(None,hit[0].app)
     def unfind(self): self.find.set_text(''); self.find.set_can_focus(False); self.set_focus(None)
     def changed(self,*_):
@@ -444,9 +385,7 @@ class Home(Gtk.Window):
         self.late=GLib.timeout_add(1200,self.again)      # installers touch the list many times
     def again(self): self.late=0; self.fill(); return False
     def clock(self):
-        if W.at_home() or self.minute is None:
-            self.stats.update(); self.board.tick(); m=GLib.DateTime.new_now_local().get_minute()
-            if m!=self.minute: self.minute=m; self.face.queue_draw()
+        if W.at_home(): self.line.update()
         return True
     def tuck(self):
         """behind an app that covers everything the home page shrinks to a dot: phoc draws hidden windows too, which made apps a third slower"""
@@ -501,9 +440,9 @@ class Home(Gtk.Window):
         else: cr.set_source_rgb(.03,.05,.08)
         cr.paint()
     def button(self,i):
-        b=Gtk.Button(); b.set_can_focus(False); x=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=8); b.add(x); b.get_accessible().set_name(i.get_display_name())
-        img=Gtk.Image.new_from_gicon(i.get_icon() or Gio.ThemedIcon.new('application-x-executable'),Gtk.IconSize.DIALOG); img.set_pixel_size(60); x.pack_start(img,False,False,0)
-        t=Gtk.Label(label=i.get_display_name(),ellipsize=Pango.EllipsizeMode.END,max_width_chars=11); t.get_style_context().add_class('name'); x.pack_start(t,False,False,0)
+        b=Gtk.Button(); b.set_can_focus(False); x=Gtk.Box(spacing=14); b.add(x); b.get_accessible().set_name(i.get_display_name())
+        img=Gtk.Image.new_from_gicon(i.get_icon() or Gio.ThemedIcon.new('application-x-executable'),Gtk.IconSize.DIALOG); img.set_pixel_size(38); x.pack_start(img,False,False,0)
+        t=Gtk.Label(label=i.get_display_name(),ellipsize=Pango.EllipsizeMode.END,xalign=0); t.get_style_context().add_class('name'); x.pack_start(t,True,True,0)
         g=Gtk.GestureLongPress.new(b); g.set_propagation_phase(Gtk.PropagationPhase.CAPTURE); g.connect('pressed',lambda g,x,y: (g.set_state(Gtk.EventSequenceState.CLAIMED),ask.about(i))); b.hold=g; b.app=i; b.words=' '.join([i.get_display_name()]+[x for x in (i.get_generic_name(),*(i.get_keywords() or ())) if x]).lower()
         b.connect('clicked',lambda b: ask.get_visible() or (self.unfind(),self.launch(b,i))); return b
     def chosen(self): return favorites() if H.conf['first'] is None else H.conf['first']
@@ -511,11 +450,11 @@ class Home(Gtk.Window):
     def put_first(self,i): l=self.chosen(); H.keep(first=[x for x in l if x!=i.get_id()] if i.get_id() in l else l+[i.get_id()]); self.fill()
     def fill(self):
         self.stale=False
-        for c in self.grid.get_children()+self.firsts.get_children(): c.destroy()
-        fav=self.chosen(); pos=lambda i: fav.index(i.get_id()) if i.get_id() in fav else 99
-        for i in sorted((i for i in Gio.AppInfo.get_all() if i.should_show()),key=lambda i: i.get_display_name().lower()): self.grid.add(self.button(i))
-        for i in sorted((i for i in Gio.AppInfo.get_all() if i.should_show() and i.get_id() in fav),key=pos): self.firsts.add(self.button(i))
-        self.board.fill(); self.v.show_all()
+        for c in self.grid.get_children(): c.destroy()
+        fav=self.chosen(); pos=lambda i: (fav.index(i.get_id()) if i.get_id() in fav else 99,i.get_display_name().lower())      # pinned ones first
+        for i in sorted((i for i in Gio.AppInfo.get_all() if i.should_show()),key=pos): self.grid.add(self.button(i))
+        for c in self.grid.get_children(): c.set_can_focus(False)
+        self.v.show_all()
         if self.small or self.growing or self.soft: self.v.hide()
     def launch(self,b,i):
         if i.get_id()=='q78-fast.desktop': fast.open(); return
@@ -529,15 +468,15 @@ class Home(Gtk.Window):
         # its own unit, so that everything it starts can be ended with it
         subprocess.Popen(['systemd-run','--user','--scope','--quiet','--collect',f"--unit=app-q78-{i.get_id()[:-8]}-{int(time.time())}",'gio','launch',i.get_filename()],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
     def open(self):
-        self.unfind(); self.board.leave(); self.pages.scroll_to(self.one)
+        self.unfind(); self.roll.get_vadjustment().set_value(0)
         if self.stale: self.fill()
-        self.grow(); self.minute=None; self.clock(); self.maximize(); self.show(); o=W.home(); o and W.activate(o)
+        self.grow(); self.line.update(); self.maximize(); self.show(); o=W.home(); o and W.activate(o)
 
 w=Gtk.Window(); w.get_style_context().add_class('bar'); L.init_for_window(w); L.set_namespace(w,'q78-navbar'); L.set_layer(w,L.Layer.OVERLAY)
 for e in(L.Edge.BOTTOM,L.Edge.LEFT,L.Edge.RIGHT): L.set_anchor(w,e,True)
 L.auto_exclusive_zone_enable(w); L.set_keyboard_mode(w,L.KeyboardMode.NONE)
 Gtk.StyleContext.add_provider_for_screen(w.get_screen(),css,Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION+1)
-w0=w; opening=Opening(); sheet=Sheet(); ask=Ask(); power=Power(); fast=Fast(); tablet=Tablet(); edit=Edit(); GLib.unix_signal_add(GLib.PRIORITY_DEFAULT,signal.SIGUSR2,lambda: fast.open() or True); GLib.unix_signal_add(GLib.PRIORITY_DEFAULT,signal.SIGWINCH,lambda: tablet.open() or True); GLib.timeout_add_seconds(8,lambda: subprocess.Popen(['/usr/bin/q78-ready']) and False); GLib.unix_signal_add(GLib.PRIORITY_DEFAULT,signal.SIGUSR1,power.toggle); home=Home(); vpn=Vpn(); W=Windows(lambda: (home.look(),sheet.get_visible() and sheet.fill()))
+w0=w; opening=Opening(); sheet=Sheet(); ask=Ask(); power=Power(); fast=Fast(); tablet=Tablet(); GLib.unix_signal_add(GLib.PRIORITY_DEFAULT,signal.SIGUSR2,lambda: fast.open() or True); GLib.unix_signal_add(GLib.PRIORITY_DEFAULT,signal.SIGWINCH,lambda: tablet.open() or True); GLib.timeout_add_seconds(8,lambda: subprocess.Popen(['/usr/bin/q78-ready']) and False); GLib.unix_signal_add(GLib.PRIORITY_DEFAULT,signal.SIGUSR1,power.toggle); home=Home(); vpn=Vpn(); W=Windows(lambda: (home.look(),watch(),sheet.get_visible() and sheet.fill()))
 def osk_down():
     """Back with the keyboard up only puts the keyboard away."""
     o=('sm.puri.OSK0','/sm/puri/OSK0')
@@ -592,13 +531,13 @@ def tap(c):
         if c=='b': return
     if c=='b' and osk_down(): return
     if c=='home': leave_overview(); return home.open()
-    if c=='s': return W.split()
+    if c=='s': H.keep(tile=not H.conf['tile']); sign(); return W.arrange()
     if c=='b' and W.at_home(): return
     send(c)
 box=Gtk.Box(homogeneous=True,halign=Gtk.Align.CENTER,spacing=36)
 # long press: Escape / the top bar's page / close the app / full size
-for icon,cmd,tip,hold in(('go-previous-symbolic','b','Back','e'),('go-home-symbolic','home','Home','n'),('view-app-grid-symbolic','apps','Open apps','x'),('view-dual-symbolic','s','Side by side','f'),('input-keyboard-symbolic','k','Keyboard','osk')):
-    b=Gtk.Button.new_from_icon_name(icon,Gtk.IconSize.LARGE_TOOLBAR); b.set_can_focus(False); b.get_accessible().set_name(tip); b.held=False
+for icon,cmd,tip,hold in(('go-previous-symbolic','b','Back','e'),('go-home-symbolic','home','Home','n'),('view-app-grid-symbolic','apps','Open apps','x'),('view-dual-symbolic','s','Layout','f'),('input-keyboard-symbolic','k','Keyboard','osk')):
+    b=Gtk.Button() if cmd=='s' else Gtk.Button.new_from_icon_name(icon,Gtk.IconSize.LARGE_TOOLBAR); b.set_can_focus(False); b.get_accessible().set_name(tip); b.held=False
     def click(b,c=cmd):
         if b.held: b.held=False
         else: tap(c)
@@ -607,13 +546,25 @@ for icon,cmd,tip,hold in(('go-previous-symbolic','b','Back','e'),('go-home-symbo
         g=Gtk.GestureLongPress.new(b); g.set_propagation_phase(Gtk.PropagationPhase.CAPTURE); b.g=g
         def held(*_,c=hold,b=b): b.held=True; W.close_top() if c=='x' else osk_restart() if c=='osk' else (c=='n' and osk_down(),send(c)); GLib.timeout_add(1500,lambda: setattr(b,'held',False))
         g.connect('pressed',held)
+    if cmd=='s': layout=b
     box.pack_start(b,True,True,0)
 row=H.KeyRow(lambda: send('V' if any(2 in x['state'] and x['app'].lower() in TERM+('foot','org.gnome.ptyxis') for _,x in W.win.items()) else 'v'),osk_down,css)      # in a terminal Ctrl+Shift+V
-w.add(box); w.show_all()
+guard=None; locked=False
+def watch():
+    """while the top bar's page is open no window is the active one: then the line is phosh's again, to put the page away"""
+    if guard: guard.set_visible(not locked and any(2 in x['state'] for x in W.win.values()))
+def sign(): layout.set_label('[]=' if H.conf['tile'] else '[M]')
+sign(); w.add(box)
+# phosh's own overview (a second search, a second list, its keyboard) opens from the line above the buttons, which is easily
+# touched while the bar is pulled or put away. This page does all of that, so an unseen window keeps fingers off that line
+guard=Gtk.Window(); guard.set_app_paintable(True); v=guard.get_screen().get_rgba_visual(); v and guard.set_visual(v); guard.connect('draw',lambda _,c: (c.set_operator(cairo.Operator.CLEAR),c.paint(),True)[2])
+L.init_for_window(guard); L.set_namespace(guard,'q78-guard'); L.set_layer(guard,L.Layer.OVERLAY); L.set_keyboard_mode(guard,L.KeyboardMode.NONE); L.set_exclusive_zone(guard,-1)
+for e in(L.Edge.BOTTOM,L.Edge.LEFT,L.Edge.RIGHT): L.set_anchor(guard,e,True)
+L.set_margin(guard,L.Edge.BOTTOM,40); guard.set_size_request(-1,18); w.show_all(); guard.show_all(); watch()
 def lock(c,s,p,i,n,a):
-    on=a.unpack()[0]; w.set_visible(not on)
+    on=a.unpack()[0]; w.set_visible(not on); globals().update(locked=on); watch()
     if on: sheet.hide(); row.up(False)
 bus=Gio.bus_get_sync(Gio.BusType.SESSION,None); bus.signal_subscribe('sm.puri.OSK0','org.freedesktop.DBus.Properties','PropertiesChanged','/sm/puri/OSK0',None,0,lambda c,s,p,i,n,a: 'Visible' in a.unpack()[1] and row.up(a.unpack()[1]['Visible'])); bus.signal_subscribe(None,'org.gnome.ScreenSaver','ActiveChanged',None,None,0,lock)
-try: w.set_visible(not bus.call_sync('org.gnome.ScreenSaver','/org/gnome/ScreenSaver','org.gnome.ScreenSaver','GetActive',None,None,0,2000,None).unpack()[0])
+try: w.set_visible(not bus.call_sync('org.gnome.ScreenSaver','/org/gnome/ScreenSaver','org.gnome.ScreenSaver','GetActive',None,None,0,2000,None).unpack()[0]); locked=not w.get_visible(); watch()
 except GLib.Error as e: print(e,flush=True)
 signal.signal(signal.SIGINT,signal.SIG_DFL); home.open(); Gtk.main()
