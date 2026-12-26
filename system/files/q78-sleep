@@ -15,7 +15,8 @@ pre)	mkdir -p $S; rm -f $S/*
 	# only the power key wakes the tablet: no alarm clock, no charger messages
 	for w in /sys/class/rtc/rtc*/device/power/wakeup /sys/class/power_supply/*/power/wakeup; do [ -w $w ] && echo disabled > $w; done
 	echo deep > /sys/power/mem_sleep; echo 0 > /sys/power/pm_async ;;
-post)	[ -p /run/q78-cmd ] && echo -n w > /run/q78-cmd
+post)	python3 -Ic 'import sys; sys.path.insert(0,"/usr/lib/q78"); from mm import *; print("q78 display switch after sleep: %#x" % r(0x14016fc0)); w(0x14016fc0,0)' 2>&1	# kernels before 7.4.0.27 leave it on: black, lit screen
+	[ -p /run/q78-cmd ] && echo -n w > /run/q78-cmd
 	# in a unit of its own: what is still running when "sleep" ends would be ended with it
 	systemd-run -q --no-block --collect --unit=q78-wake "$0" wake ;;
 wake)	trap 'cut -d. -f1 /proc/uptime > /run/q78-woke' EXIT; sleep 1; [ "$(cat /sys/class/udc/*/state)" = configured ] || /usr/bin/q78-usb again &

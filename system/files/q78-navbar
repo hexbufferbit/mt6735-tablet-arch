@@ -433,13 +433,37 @@ def osk_down():
         if not bus.call_sync(*o,'org.freedesktop.DBus.Properties','Get',GLib.Variant('(ss)',('sm.puri.OSK0','Visible')),None,Gio.DBusCallFlags.NO_AUTO_START,300,None).unpack()[0]: return False
         bus.call_sync(*o,'sm.puri.OSK0','SetVisible',GLib.Variant('(b)',(False,)),None,Gio.DBusCallFlags.NO_AUTO_START,300,None); return True
     except GLib.Error: return False
+OSK=('sm.puri.OSK0','/sm/puri/OSK0')
+def osk_call(method,arg,done,wait=2000):
+    """never blocks the bar; done(answer or None)"""
+    def end(b,r):
+        try: v=b.call_finish(r).unpack()
+        except GLib.Error as e: print('keyboard:',method,e.message,flush=True); v=None
+        done(v)
+    i='org.freedesktop.DBus.Properties' if method=='Get' else 'sm.puri.OSK0'
+    bus.call(*OSK,i,method,arg,None,Gio.DBusCallFlags.NONE,wait,None,end)
+def osk_visible(done): osk_call('Get',GLib.Variant('(ss)',('sm.puri.OSK0','Visible')),lambda v: done(v and v[0]) if v else done(None))
+def osk_show(tries=3,last=False):
+    """asks for the keyboard, looks whether it came, asks again; at last starts the keyboard program anew"""
+    def look(on):
+        if on: return
+        if tries>1: return osk_show(tries-1,last)
+        if not last: osk_restart()
+    osk_call('SetVisible',GLib.Variant('(b)',(True,)),lambda v: GLib.timeout_add(700,lambda: osk_visible(look)))
+osk_busy=False
+def osk_restart():
+    """the way out when the keyboard hangs or is not drawn: also by holding the keyboard key. KILL first: a hung one ignores a polite end"""
+    global osk_busy
+    if osk_busy: return
+    osk_busy=True; print('keyboard: started anew',flush=True); u='mobi.phosh.OSK.service'
+    p=Gio.Subprocess.new(['sh','-c',f'systemctl --user kill -s KILL {u}; systemctl --user reset-failed {u}; systemctl --user restart {u}'],Gio.SubprocessFlags.STDERR_SILENCE)
+    def up(*_):
+        global osk_busy
+        osk_busy=False; osk_show(5,True)
+    p.wait_async(None,up)
 def osk_toggle():
     """The keyboard key: apps that never ask for the keyboard (X11 ones such as v2rayN) get it this way."""
-    o=('sm.puri.OSK0','/sm/puri/OSK0')
-    try:
-        v=bus.call_sync(*o,'org.freedesktop.DBus.Properties','Get',GLib.Variant('(ss)',('sm.puri.OSK0','Visible')),None,Gio.DBusCallFlags.NONE,500,None).unpack()[0]
-        bus.call_sync(*o,'sm.puri.OSK0','SetVisible',GLib.Variant('(b)',(not v,)),None,Gio.DBusCallFlags.NONE,500,None)
-    except GLib.Error: pass
+    osk_visible(lambda on: osk_call('SetVisible',GLib.Variant('(b)',(False,)),lambda v: None) if on else osk_restart() if on is None else osk_show())
 def tap(c):
     opening.end()
     if c=='k': return osk_toggle()
@@ -454,7 +478,7 @@ def tap(c):
     send(c)
 box=Gtk.Box(homogeneous=True,halign=Gtk.Align.CENTER,spacing=36)
 # long press: Escape / close the app / full size
-for icon,cmd,tip,hold in(('go-previous-symbolic','b','Back','e'),('go-home-symbolic','home','Home',None),('view-app-grid-symbolic','apps','Open apps','x'),('view-dual-symbolic','s','Side by side','f'),('input-keyboard-symbolic','k','Keyboard',None)):
+for icon,cmd,tip,hold in(('go-previous-symbolic','b','Back','e'),('go-home-symbolic','home','Home',None),('view-app-grid-symbolic','apps','Open apps','x'),('view-dual-symbolic','s','Side by side','f'),('input-keyboard-symbolic','k','Keyboard','osk')):
     b=Gtk.Button.new_from_icon_name(icon,Gtk.IconSize.LARGE_TOOLBAR); b.set_can_focus(False); b.get_accessible().set_name(tip); b.held=False
     def click(b,c=cmd):
         if b.held: b.held=False
@@ -462,7 +486,7 @@ for icon,cmd,tip,hold in(('go-previous-symbolic','b','Back','e'),('go-home-symbo
     b.connect('clicked',click)
     if hold:
         g=Gtk.GestureLongPress.new(b); g.set_propagation_phase(Gtk.PropagationPhase.CAPTURE); b.g=g
-        def held(*_,c=hold,b=b): b.held=True; W.close_top() if c=='x' else send(c); GLib.timeout_add(1500,lambda: setattr(b,'held',False))
+        def held(*_,c=hold,b=b): b.held=True; W.close_top() if c=='x' else osk_restart() if c=='osk' else send(c); GLib.timeout_add(1500,lambda: setattr(b,'held',False))
         g.connect('pressed',held)
     box.pack_start(b,True,True,0)
 w.add(box); w.show_all()

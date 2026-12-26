@@ -12,6 +12,7 @@ i 644 $F/org.q78.uninstall.policy usr/share/polkit-1/actions/org.q78.uninstall.p
 i 644 $F/q78-usb.service usr/lib/systemd/system/q78-usb.service; i 644 $F/50-usb0.network usr/lib/systemd/network/50-usb0.network; i 644 $F/50-q78-speaker.conf usr/share/pipewire/pipewire.conf.d/50-q78-speaker.conf
 i 644 $F/avahi-smb.service usr/share/q78/avahi-smb.service; i 644 $F/smb.conf usr/share/q78/smb.conf; i 644 $F/gtk3.ini usr/share/q78/gtk3.ini; i 755 $P/q78-check usr/bin/q78-check; i 755 $P/q78-cable usr/bin/q78-cable; i 644 $P/cable.pub usr/share/q78/cable.pub
 i 755 $F/q78-sleep usr/lib/systemd/system-sleep/q78-sleep
+i 644 $F/flow.py usr/lib/q78/flow.py; i 644 $F/mm.py usr/lib/q78/mm.py; i 755 $F/q78-sleeptest usr/bin/q78-sleeptest; i 755 $F/q78-screen usr/bin/q78-screen
 # no sound for the cable: switched off in the settings, and the sound theme has none for it either
 i 644 $F/sound/index.theme usr/share/sounds/q78/index.theme; for x in power-plug power-unplug power-plug-battery power-unplug-battery device-added device-removed; do install -Dm644 /dev/null $D/usr/share/sounds/q78/stereo/$x.disabled; done
 i 644 $F/icons/index.theme usr/share/icons/Q78/index.theme; for x in apps places mimetypes; do ln -s ../Papirus/64x64/$x $D/usr/share/icons/Q78/$x; done; i 644 $P/90-q78-icons.hook usr/share/libalpm/hooks/90-q78-icons.hook

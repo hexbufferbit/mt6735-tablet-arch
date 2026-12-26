@@ -186,14 +186,27 @@ static void spm_stop(void)
 
 static void watch(bool on)
 {
-	if (!guard || !wdt)
-		return;
-	on = on && seconds <= 20;	/* it counts at most 30 s and goes on counting in sleep; the controller's own guards longer ones */
-	if (on) {
-		writel(min(guard, 30u) << 6 << 5 | 0x08, wdt + 4);
+	static u32 mode, len, r30, r34;
+	static bool changed;
+
+	if (on && guard && wdt) {
+		mode = readl(wdt); len = readl(wdt + 4); r30 = readl(wdt + 0x30); r34 = readl(wdt + 0x34);
+		changed = true;
+		on = seconds <= 20;	/* it counts at most 30 s and goes on counting in sleep; the controller's own guards longer ones */
+		if (on) {
+			writel(min(guard, 30u) << 6 << 5 | 0x08, wdt + 4);
+			writel(0x1971, wdt + 8);
+		}
+		writel((mode & 0xff & ~(BIT(0) | BIT(3) | BIT(6))) | 0x22000000 | BIT(2) | on, wdt);	/* restart at once; bit 2 restarts the PMIC too: the SPM may have cut the core's supply */
+	} else if (!on && changed) {
+		/* all as it was: with bit 2 left on, the next ordinary restart hangs, and with bit 0 off nothing ends the hang */
+		changed = false;
+		writel((r30 & 0xffffff) | 0x33000000, wdt + 0x30);
+		writel((r34 & 0xffffff) | 0x44000000, wdt + 0x34);
+		writel((len & ~0x1f) | 0x08, wdt + 4);
 		writel(0x1971, wdt + 8);
+		writel((mode & 0xff) | 0x22000000, wdt);
 	}
-	writel((readl(wdt) & 0xff & ~(BIT(0) | BIT(3) | BIT(6))) | 0x22000000 | BIT(2) | on, wdt);	/* restart at once; bit 2 restarts the PMIC too: the SPM may have cut the core's supply */
 }
 
 static int go_down(unsigned long x)

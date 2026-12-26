@@ -1,0 +1,24 @@
+#!/bin/bash
+# q78-screen : is the picture there, and at which stage is it lost? Prints numbers only, never the picture itself.
+U(){ timeout 8 runuser -u tablet -- env XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus "$@"; }
+echo "dpms $(cat /sys/class/drm/card0-DSI-1/dpms) light $(cat /sys/class/backlight/*/brightness) power $(cat /sys/class/backlight/*/bl_power) locked $(U busctl --user call org.gnome.ScreenSaver /org/gnome/ScreenSaver org.gnome.ScreenSaver GetActive 2>&1 | cut -c1-20)"
+for k in 1 2; do U grim -s 0.25 -t ppm - 2>&1 | python3 -Ic '
+import sys; d=sys.stdin.buffer.read(); h=d.split(b"\n",3); w,x=map(int,h[1].split()); p=h[3]; n=8
+print("composed picture %dx%d, mean brightness of 8 bands from the top:"%(w,x),[sum(p[i*len(p)//n:(i+1)*len(p)//n])*n//len(p) for i in range(n)],"brightest",max(p))'; sleep 1; done
+python3 -I /usr/lib/q78/flow.py
+python3 -Ic '
+import sys; sys.path.insert(0,"/usr/lib/q78"); from mm import *
+for n,b,rs in (("MM",0x14000000,(0x100,0x110)),("OVL",0x14007000,(0x0c,0x20,0x24,0x2c,0x30,0x38,0x3c,0x40,0x44,0x50,0x5c,0x60,0xf40)),("RDMA",0x14009000,(0x10,0x14,0x18,0x24,0x2c,0x40)),("MUTEX",0x14015000,(0x20,0x2c,0x30)),("LARB",0x14016000,(0x10,0x14,0xf00,0x380)),("DSI",0x14012000,(0x0,0x8,0xc,0x14,0x18,0x1c,0x20,0x28,0x2c))):
+    print(n,*["%x=%x"%(o,r(b+o)) for o in rs])
+c=[r(0x1400d024) for _ in range(1)]; t=[]
+for i in range(6): t.append("%x"%r(0x1400c490)); time.sleep(.02)
+print("colour statistics",*t)'
+grep -E "m4u|smi|disp|mm_|dsi" /sys/kernel/debug/clk/clk_summary 2>/dev/null | cut -c1-90 | head -40
+journalctl -b --no-pager -o short-monotonic | grep -E "phoc|phosh\[" | tail -15 | cut -c1-220
+python3 -Ic '
+import sys; sys.path.insert(0,"/usr/lib/q78"); from mm import *
+b=0x10205000
+print("M4U",*["%x=%x"%(o,r(b+o)) for o in (0x0,0x4,0x20,0x24,0x28,0x2c,0x38,0x44,0x48,0x50,0x54,0x5c,0x60,0x100,0x104,0x110,0x114,0x118,0x120,0x124,0x128,0x12c,0x130,0x134,0x138,0x13c,0x140,0x144,0x148,0x150)])
+l=0x14016000
+print("LARB0",*["%x=%x"%(o,r(l+o)) for o in range(0,0x1000,4) if r(l+o)][:60])'
+grep -E -i "ram|reserved|kernel" /proc/iomem | head -40

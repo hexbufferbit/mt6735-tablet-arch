@@ -3400,6 +3400,16 @@
  	{}
  };
  MODULE_DEVICE_TABLE(of, msdc_of_ids);
+@@ -1298,6 +1311,9 @@
+ 
+ static void msdc_track_cmd_data(struct msdc_host *host, struct mmc_command *cmd)
+ {
++	/* an empty slot is asked every second: no answer there is not worth a line in the log each time */
++	if (host->error == REQ_CMD_TMO && !mmc_from_priv(host)->card)
++		return;
+ 	if (host->error &&
+ 	    ((!mmc_op_tuning(cmd->opcode) && !host->hs400_tuning) ||
+ 	     cmd->error == -ETIMEDOUT))
 --- a/drivers/phy/mediatek/phy-mtk-tphy.c
 +++ b/drivers/phy/mediatek/phy-mtk-tphy.c
 @@ -24,7 +24,7 @@

@@ -125,7 +125,7 @@ static void power(struct q78a *a, bool on)
 
 static const struct snd_pcm_hardware hw = {
 	.info = SNDRV_PCM_INFO_MMAP | SNDRV_PCM_INFO_MMAP_VALID | SNDRV_PCM_INFO_INTERLEAVED | SNDRV_PCM_INFO_BLOCK_TRANSFER,
-	.formats = SNDRV_PCM_FMTBIT_S16_LE | SNDRV_PCM_FMTBIT_S32_LE,
+	.formats = SNDRV_PCM_FMTBIT_S16_LE,	/* S32_LE overflows above half scale */
 	.rates = SNDRV_PCM_RATE_48000, .rate_min = 48000, .rate_max = 48000,
 	.channels_min = 2, .channels_max = 2,
 	.buffer_bytes_max = 256 << 10,

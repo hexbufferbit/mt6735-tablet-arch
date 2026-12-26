@@ -162,6 +162,11 @@ void q78_display_wake(void)
 	wr(MM, 0x108, ~was(MM, 0x100)); wr(MM, 0x104, was(MM, 0x100)); wr(MM, 0x118, ~was(MM, 0x110)); wr(MM, 0x114, was(MM, 0x110));
 	back(MM); wr(MM, 0x150, was(MM, 0x150));
 	back(COMMON); back(LARB);
+	/* which ports read through the M4U: it comes back as "all of them", but the boot loader and we use none, so the picture would be
+	 * read through an address unit that was never set up: a lit, black screen */
+	if (rd(LARB, 0xfc0) != was(LARB, 0xfc0))
+		pr_info("q78 panel: address unit switch is %#x, was %#x\n", rd(LARB, 0xfc0), was(LARB, 0xfc0));
+	wr(LARB, 0xfc0, was(LARB, 0xfc0));
 	/* the link's own clock: reference, supply, isolation off, frequency, on; then the lanes */
 	if (rd(MIPI, 0x50) != was(MIPI, 0x50) || rd(MIPI, 0x0) != was(MIPI, 0x0)) {
 		wr(MIPI, 0x44, was(MIPI, 0x44)); wr(MIPI, 0x40, was(MIPI, 0x40)); usleep_range(100, 200);

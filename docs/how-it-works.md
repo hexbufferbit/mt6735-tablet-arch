@@ -114,16 +114,44 @@ opencode comes from Arch `extra` as a dependency of `q78-tablet`.
 
 The speaker amplifier is fed from the MT6328 headphone stage. At the vendor's gain for it (step 9 = -1 dB, the driver's default) a full-scale signal overdrives the amplifier: with eight test tones from -18 to 0 dBFS (`ssh/tmp/steps.wav`, played with `aplay -D hw:0,0`, PipeWire stopped) the owner heard crackle from -4 dBFS up, and none at all with the gain 5 dB lower. `files/62-q78-sound.rules` therefore sets `Amplifier Gain Volume` to 4 (-6 dB) when the card appears; the limiter in `50-q78-speaker.conf` (ceiling -1 dBFS) stays as it was. The tablet has no capture device in this kernel, so this was judged by ear only.
 
+### When the keyboard does not come (q78-tablet 1.35)
+The keyboard button used to flip a state it had asked for, with errors ignored: when squeekboard hung, pressing did nothing until a
+restart. Now the button never blocks the bar, looks after each request whether the keyboard is up, asks again up to three times, and then
+kills and restarts `mobi.phosh.OSK.service`. If squeekboard does not answer at all it is restarted at once. Holding the button restarts it
+by hand, for the case where it believes it is visible but is not. Tested on the test system in v2rayN's sudo window: normal presses,
+squeekboard stopped (SIGSTOP), squeekboard killed, after locking, and after the screen was off. The original fault was never caught in
+the act, so if it comes back, look for `keyboard:` lines with `ssh/c "log keyboard"`.
+
 ## The test system and sleep
 
 Left alone on its lock screen the test system goes to sleep after about a minute. Its disk is the USB cable, so it never wakes and the tablet restarts into the installed system (this was the "restarts by itself about 65 s after start" of earlier notes). `ssh/tools` now masks `sleep.target` and `suspend.target` for the run; after that it stayed up 100 s untouched.
 
-**32-bit playback is broken in `q78-audio`.** PipeWire picked S32_LE, and in that mode the output overflows above half of full scale (tones at -6 dBFS and louder came out wrecked, even with the lower amplifier gain; the same tones in S16_LE were clean, both straight to `hw:0,0` and through PipeWire at 100 %). This was the crackle "from the middle volume steps up" with music. `files/50-q78-format.conf` (a WirePlumber rule) fixes the speaker node to S16LE. The driver itself still offers S32_LE: take it out of `hw.formats`, or find the wrong bit in the 32-bit register values, at the next kernel build.
+**32-bit playback is broken in `q78-audio`.** PipeWire picked S32_LE, and in that mode the output overflows above half of full scale (tones at -6 dBFS and louder came out wrecked, even with the lower amplifier gain; the same tones in S16_LE were clean, both straight to `hw:0,0` and through PipeWire at 100 %). This was the crackle "from the middle volume steps up" with music. `files/50-q78-format.conf` (a WirePlumber rule) fixes the speaker node to S16LE. S32_LE is no longer offered from kernel 7.4.0.27 on; the wrong bit in the 32-bit register values was not looked for.
 
 X11 apps (v2rayN) never ask for the on-screen keyboard, so `q78-navbar` has a keyboard button that toggles `sm.puri.OSK0` `SetVisible`. `q78-tablet.install` now does `try-restart q78-navbar.service` for the user, so a new bar is in use without a restart of the tablet.
 
 ### Clipboard
 On Wayland the copied text lives in the app that copied it; "Clear all" ends that app, and paste then gives nothing (seen as "Ctrl+V does not work" in v2rayN). `q78-clip.service` (user) runs `wl-clip-persist --clipboard regular`, which takes the text over at once. Checked: copy, end the copying program, paste into v2rayN's URL field with Ctrl, V on the on-screen keyboard. squeekboard's Ctrl/Alt/Super are switches: they stay on until tapped again.
+
+### Black but lit screen after sleep (kernel 7.4.0.27)
+Everything worked after waking (desktop, touch, light), only the picture was black. The picture engine reads memory through the display
+bus arbiter (SMI larb0, `0x14016000`). Its register `0xfc0` says for each port whether addresses go through the M4U (the address
+translation unit). The boot loader leaves it at 0, and we never set the M4U up. Deep sleep cuts the display's power, and the register
+comes back as `0xff`: every read then goes through an M4U with an empty table, and the overlay engine shows black. All the usual signs
+(vertical lines counted, "picture flows", DSI running) stay good, so it cannot be seen from those.
+Found by comparing `ssh/c "log screen"` of the black state with the same numbers after a restart: only `LARB0 fc0` differed in a way that
+mattered. `q78-panel.c` now puts it back on waking and says so in the log (`address unit switch is 0xff, was 0x0`); `q78-sleep post`
+writes 0 too, for older kernels.
+
+### Restart hangs with a frozen picture after a test sleep (kernel 7.4.0.28)
+`sleeptest N` arms a guard: a watchdog that restarts the tablet if a sleep does not end. `q78-spm.c` did not put the watchdog back
+afterwards: "restart the PMIC too" stayed on, and the watchdog itself stayed off. The next `reboot` hung at its very last step with
+nothing left to end it, and only the reset button helped. The registers are now saved and restored. Ordinary sleeps never arm the guard.
+`sleeptest Nu` sleeps without it, as the Power button does. One guarded and two unguarded test sleeps, followed by a restart, pass.
+
+### Empty card slot filled the log (kernel 7.4.0.27)
+`mtk-sd` wrote a warning for every unanswered command, and an empty slot is asked every second; this pushed the logs of failed sleeps
+out of the 40 MB journal. A timeout with no card present is now silent.
 
 ### Sleep asked for again right after waking (q78-tablet 1.26)
 Several quick presses of Power (sleep, wake, sleep) once left the tablet dead until a 15 s hold. `ssh/c "log prev"` (the log of the

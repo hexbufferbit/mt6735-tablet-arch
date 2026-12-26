@@ -1,0 +1,14 @@
+#!/bin/bash
+# q78-sleeptest ROUNDS [GAP] : real sleeps that end by themselves after 12 s; notes what the screen gets afterwards. Results: /var/log/q78-sleeptest.txt
+# If the tablet does not wake, the watchdog restarts it. Started over the cable: "sleeptest N".
+L=/var/log/q78-sleeptest.txt; P=/sys/module/q78_spm/parameters; G=28; [[ $1 == *u ]] && G=0; n=${1%u}; n=${n:-3}; gap=${2:-8}; w(){ echo "$(date +%T) $*" >> $L; sync $L; }
+U(){ timeout 6 runuser -u tablet -- env XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus "$@"; }
+look(){	local g; g=$(U grim -s 0.1 -t ppm - 2>/dev/null | tail -c +16 | python3 -Ic 'import sys; d=sys.stdin.buffer.read(); print("%d, brightest %d" % (sum(d)/max(len(d),1), max(d or b"\0")))')
+	w "$1: dpms $(cat /sys/class/drm/card0-DSI-1/dpms) light $(cat /sys/class/backlight/*/brightness)/$(cat /sys/class/backlight/*/bl_power) picture-mean $g locked $(U busctl --user get-property org.gnome.ScreenSaver /org/gnome/ScreenSaver org.gnome.ScreenSaver Active 2>&1 | tail -1 | cut -c1-40)$(U busctl --user call org.gnome.ScreenSaver /org/gnome/ScreenSaver org.gnome.ScreenSaver GetActive 2>&1 | cut -c1-40) | $(timeout 6 python3 -I /usr/lib/q78/flow.py 2>&1 | tail -1)"; }
+echo > $L; w "start, $n rounds"; look before
+for r in $(seq $n); do
+	echo 12 > $P/seconds; echo $G > $P/guard; t=$(date +%s); w "round $r: sleep"; echo -n z > /run/q78-cmd
+	for i in $(seq 60); do sleep 1; journalctl -kb --no-pager -o cat --since "@$t" | grep -q "PM: suspend exit" && break; done
+	echo 0 > $P/seconds; echo 0 > $P/guard; sleep 3; look "round $r, 3 s after waking"; sleep $gap; look "round $r, later"
+	w "kernel: $(journalctl -kb --no-pager -o cat --since "@$t" | grep -E 'q78 panel: (picture|state)|q78 sleep: (core is|ret)|Oops|failed to' | cut -c1-170 | tr '\n' ';')"
+done; w DONE
