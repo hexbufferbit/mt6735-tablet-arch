@@ -331,14 +331,24 @@ class Opening(Gtk.Window):
         if g and sum(abs(x-m)>14 for x in g)>len(g)*.004: self.end()
 
 class Status(Gtk.Label):
-    """one line, like dwm's: processor, memory, storage"""
-    def __init__(self): super().__init__(xalign=0); self.get_style_context().add_class('line'); self.old=None
+    """one line, like dwm's: processor, memory, storage, battery (+ what goes in, − what is used)"""
+    def __init__(self):
+        super().__init__(xalign=0); self.get_style_context().add_class('line'); self.old=None
+        self.bat=next((d for d in glob.glob('/sys/class/power_supply/*') if self.rd(d,'type')=='Battery'),None)
+    @staticmethod
+    def rd(d,n):
+        try: return open(f'{d}/{n}').read().strip()
+        except OSError: return ''
+    def battery(self):
+        if not self.bat: return ''
+        num=lambda n: int(self.rd(self.bat,n) or 0); a=num('current_now'); w=abs(num('power_now') or a*num('voltage_now')//1000000)/1e6
+        return f"   bat {num('capacity')}% "+('' if self.rd(self.bat,'status')=='Full' else '+' if a>0 else '−')+f'{w:.1f}W'
     def update(self):
         try:
             v=list(map(int,open('/proc/stat').readline().split()[1:9])); t,idle=sum(v),v[3]+v[4]; m={l.split(':')[0]:int(l.split()[1]) for l in open('/proc/meminfo')}; d=os.statvfs('/')
         except (OSError,ValueError): return
         u=100*(1-(idle-self.old[1])/(t-self.old[0])) if self.old and t>self.old[0] else 0; self.old=(t,idle)
-        self.set_text(f"cpu {u:2.0f}%   ram {(m['MemTotal']-m['MemAvailable'])/1048576:.1f}/{m['MemTotal']/1048576:.1f}G   disk {d.f_bavail*d.f_frsize/1e9:.1f}G free")
+        self.set_text(f"cpu {u:2.0f}%   ram {(m['MemTotal']-m['MemAvailable'])/1048576:.1f}/{m['MemTotal']/1048576:.1f}G   disk {d.f_bavail*d.f_frsize/1e9:.1f}G free"+self.battery())
 
 TERM=('org.gnome.console','kgx')
 class Home(Gtk.Window):
