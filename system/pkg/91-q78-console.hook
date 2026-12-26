@@ -1,0 +1,10 @@
+[Trigger]
+Type = Path
+Operation = Install
+Operation = Upgrade
+Target = usr/bin/kgx
+
+[Action]
+Description = Letting the wallpaper through the terminal...
+When = PostTransaction
+Exec = /usr/bin/q78-console-ui

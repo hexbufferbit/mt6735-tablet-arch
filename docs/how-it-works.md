@@ -186,3 +186,30 @@ Both are set on the page **Tablet** (home page) and kept in `/var/lib/q78/keys`;
 
 ### An interrupted install left pacman locked (1.38)
 A time limit on the Mac cut the cable session while pacman ran its last hooks; `/var/lib/pacman/db.lck` stayed and the next package was refused. `receive` now installs in a unit of its own (`q78-receive`), which finishes without the Mac; `installed` shows how it went. A leftover lock is removed at start (`r!` in `q78-memory.conf`). By hand, when no pacman runs: `sudo rm /var/lib/pacman/db.lck`.
+
+## Home pages, widgets, see-through terminal (q78-tablet 1.41)
+The home page has two pages (libhandy's carousel; `Handy.init()` is needed or it ignores fingers): chosen apps and widgets, then all apps. A swipe that begins on an icon or button is noticed by a gesture of our own, because those keep the finger. Widgets, emoji and the row over the keyboard are in `/usr/lib/q78/q78_home.py`; the choice is kept in `~/.config/q78/home.json`, notes in `~/.local/share/q78/notes.txt`. The set follows omamobile's home; the code is our own.
+
+- **Weather** asks open-meteo.com, and only after a city was typed in: the place rounded to 0.01 degree, every 30 minutes while the page is seen.
+- **Keyboard row** (Paste, Emoji, Hide) is a layer-shell window on the BOTTOM layer, so the keyboard gets its place first and the row lies on top of it. An emoji goes in by way of the clipboard, and the text that was copied before comes back.
+- GTK leaves a dark box (its text handle) when a field is tapped; the first tap is therefore taken by the page, which gives the field the focus and asks for the keyboard itself.
+
+**The blurred terminal.** phoc cannot blur, and Console lets its background through only in windows that are not full size. Three parts:
+1. `q78-console-ui` takes the window's description out of `/usr/bin/kgx`, drops that condition and stores it in `/usr/lib/q78/console`; Console is started with `G_RESOURCE_OVERLAYS` (D-Bus service in `/usr/local/share`). A pacman hook repeats it after each update of Console; if the text is not as expected, the terminal is simply opaque.
+2. A colour scheme with a 58 % see-through ground, in dconf (`org/gnome/Console`).
+3. While a terminal is in front, the home window behind it shows only a blurred copy of the wallpaper.
+
+Processor time of the terminal plus the compositor while 20 lines a second are printed, in ms a second:
+
+| How | terminal | compositor |
+|---|---|---|
+| opaque | 450 | 187 |
+| CSS opacity and filter | 810 | 40 |
+| picture of 320 x 512 inside the terminal | 806 | 164 |
+| picture of 1280 x 1280 inside the terminal | 1280 | 195 |
+| **picture in the window behind (used)** | 600 | 238 |
+
+GTK 4 gets no GL context on this graphics chip and draws with the processor, so every picture inside a GTK 4 window is paid for in each frame. At rest it costs nothing.
+
+### dconf update ends the session (1.41)
+`dconf update` tells every program that everything may have changed. phosh's dark-mode button then asks `org.gnome.settings-daemon.plugins.color` for a key it does not have, GLib aborts, and phosh takes all apps with it. Single changes (night light, dark mode) are harmless. The package runs `dconf update` only when phosh is not running; otherwise `greetd.service.d/q78-dconf.conf` does it at the next start.

@@ -1,0 +1,4 @@
+/* The terminal is see-through (its colours are in dconf, org/gnome/Console; q78-console-ui allows it for full-size windows) and
+   q78-navbar shows the blurred wallpaper behind it. No picture, opacity or filter here: the processor draws GTK 4 on this tablet */
+.terminal-window.translucent, .terminal-window.translucent tabview, .terminal-window.translucent kgx-tab, .terminal-window.translucent toolbarview { background: none; }
+.terminal-window.translucent .top-bar { background: rgba(8,11,16,.58); box-shadow: none; }

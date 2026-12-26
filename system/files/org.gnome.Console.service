@@ -1,0 +1,3 @@
+[D-BUS Service]
+Name=org.gnome.Console
+Exec=/usr/bin/env G_RESOURCE_OVERLAYS=/org/gnome/Console=/usr/lib/q78/console /usr/bin/kgx --gapplication-service
