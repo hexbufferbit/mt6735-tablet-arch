@@ -41,7 +41,7 @@ static int find(const char *want)
 
 /* Window commands: one letter each. They come from the same virtual device as the real keys; it has too few keys to count
  * as a keyboard, so the on-screen keyboard stays in use. */
-static const int EXTRA[] = { KEY_LEFTMETA, KEY_LEFTALT, KEY_TAB, KEY_LEFT, KEY_RIGHT, KEY_ESC, KEY_A, KEY_W, KEY_F4, KEY_UP, KEY_LEFTCTRL, KEY_LEFTSHIFT, KEY_V };
+static const int EXTRA[] = { KEY_LEFTMETA, KEY_LEFTALT, KEY_TAB, KEY_LEFT, KEY_RIGHT, KEY_ESC, KEY_A, KEY_W, KEY_F4, KEY_UP, KEY_LEFTCTRL, KEY_LEFTSHIFT, KEY_V, KEY_M };
 static void press(int mod, int c, int ms) { if (mod) key(mod, 1), usleep(20000); key(c, 1); usleep(20000); key(c, 0); if (mod) usleep(20000), key(mod, 0); usleep(ms * 1000); }
 static int screen_on(void)
 {
@@ -53,7 +53,7 @@ static int screen_on(void)
 static void run(const char *c) { signal(SIGCHLD, SIG_DFL); if (system(c)) fprintf(stderr, "failed: %s\n", c); }
 static void command(char c)
 {
-	if (!strchr("sbehrxf[]zomwvVq", c) || fork()) return;
+	if (!strchr("sbehrxf[]zomwvVqn", c) || fork()) return;
 	switch (c) {
 	case 'z': usleep(300000); if (screen_on()) press(0, KEY_POWER, 700); run("systemctl suspend"); break;
 	case 'w': usleep(300000); if (!screen_on()) press(0, KEY_POWER, 0); break;
@@ -67,6 +67,7 @@ static void command(char c)
 	case 'h': press(KEY_LEFTMETA, KEY_A, 0); break;
 	case 'r': press(KEY_LEFTMETA, KEY_W, 0); break;
 	case 'x': press(KEY_LEFTALT, KEY_F4, 0); break;
+	case 'n': press(KEY_LEFTMETA, KEY_M, 0); break;	/* the top bar's page, up or down */
 	case 'f': press(KEY_LEFTMETA, KEY_UP, 0); break;
 	case 'v': press(KEY_LEFTCTRL, KEY_V, 0); break;
 	case 'V': key(KEY_LEFTSHIFT, 1); press(KEY_LEFTCTRL, KEY_V, 0); key(KEY_LEFTSHIFT, 0); break;	/* paste in a terminal */

@@ -420,6 +420,12 @@ class Home(Gtk.Window):
         def moved(g,x,y):
             if not g.took and abs(x)>50 and abs(x)>2*abs(y) and self.pages.get_position()%1==0: g.took=True; g.set_state(Gtk.EventSequenceState.CLAIMED); self.pages.scroll_to(self.two if x<0 else self.one)
         g.connect('drag-begin',lambda g,*_: setattr(g,'took',False)); g.connect('drag-update',moved)
+        # a finger drawn down anywhere on this page opens the top bar: the bar itself is only 4 mm high
+        self.fall=f=Gtk.GestureDrag.new(self); f.set_propagation_phase(Gtk.PropagationPhase.CAPTURE); f.took=False
+        def begun(f,x,y): f.took=(self.one if self.pages.get_position()<.5 else self.two).get_vadjustment().get_value()>0      # first back to the top of a long page
+        def fell(f,x,y):
+            if not f.took and not g.took and y>70 and y>2*abs(x): f.took=True; f.set_state(Gtk.EventSequenceState.CLAIMED); osk_down(); send('n')
+        f.connect('drag-begin',begun); f.connect('drag-update',fell)
         self.v.pack_start(Handy.CarouselIndicatorDots(carousel=self.pages),False,False,0)
         self.stats=Stats(); self.stats.connect('clicked',lambda b: self.launch(b,appinfo('io.missioncenter.MissionCenter')) if appinfo('io.missioncenter.MissionCenter') else None)
         self.top.pack_start(self.stats,False,False,0); self.top.pack_start(self.face,True,True,0); self.add(self.v); self.v.show_all(); GLib.timeout_add_seconds(2,self.clock)
@@ -590,8 +596,8 @@ def tap(c):
     if c=='b' and W.at_home(): return
     send(c)
 box=Gtk.Box(homogeneous=True,halign=Gtk.Align.CENTER,spacing=36)
-# long press: Escape / close the app / full size
-for icon,cmd,tip,hold in(('go-previous-symbolic','b','Back','e'),('go-home-symbolic','home','Home',None),('view-app-grid-symbolic','apps','Open apps','x'),('view-dual-symbolic','s','Side by side','f'),('input-keyboard-symbolic','k','Keyboard','osk')):
+# long press: Escape / the top bar's page / close the app / full size
+for icon,cmd,tip,hold in(('go-previous-symbolic','b','Back','e'),('go-home-symbolic','home','Home','n'),('view-app-grid-symbolic','apps','Open apps','x'),('view-dual-symbolic','s','Side by side','f'),('input-keyboard-symbolic','k','Keyboard','osk')):
     b=Gtk.Button.new_from_icon_name(icon,Gtk.IconSize.LARGE_TOOLBAR); b.set_can_focus(False); b.get_accessible().set_name(tip); b.held=False
     def click(b,c=cmd):
         if b.held: b.held=False
@@ -599,7 +605,7 @@ for icon,cmd,tip,hold in(('go-previous-symbolic','b','Back','e'),('go-home-symbo
     b.connect('clicked',click)
     if hold:
         g=Gtk.GestureLongPress.new(b); g.set_propagation_phase(Gtk.PropagationPhase.CAPTURE); b.g=g
-        def held(*_,c=hold,b=b): b.held=True; W.close_top() if c=='x' else osk_restart() if c=='osk' else send(c); GLib.timeout_add(1500,lambda: setattr(b,'held',False))
+        def held(*_,c=hold,b=b): b.held=True; W.close_top() if c=='x' else osk_restart() if c=='osk' else (c=='n' and osk_down(),send(c)); GLib.timeout_add(1500,lambda: setattr(b,'held',False))
         g.connect('pressed',held)
     box.pack_start(b,True,True,0)
 row=H.KeyRow(lambda: send('V' if any(2 in x['state'] and x['app'].lower() in TERM+('foot','org.gnome.ptyxis') for _,x in W.win.items()) else 'v'),osk_down,css)      # in a terminal Ctrl+Shift+V

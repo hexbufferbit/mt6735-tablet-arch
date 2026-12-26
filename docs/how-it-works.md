@@ -213,3 +213,6 @@ GTK 4 gets no GL context on this graphics chip and draws with the processor, so 
 
 ### dconf update ends the session (1.41)
 `dconf update` tells every program that everything may have changed. phosh's dark-mode button then asks `org.gnome.settings-daemon.plugins.color` for a key it does not have, GLib aborts, and phosh takes all apps with it. Single changes (night light, dark mode) are harmless. The package runs `dconf update` only when phosh is not running; otherwise `greetd.service.d/q78-dconf.conf` does it at the next start.
+
+### Opening the top bar (1.42)
+phosh's bar is 32 px (4 mm) high and opens only when the finger starts on it. A pull is also lost now and then while the keyboard is folding away, because the screen is laid out anew under the finger. Two more ways in, both by phosh's own shortcut Super+M (letter `n` to `/run/q78-cmd`): a finger drawn down anywhere on the home page, and holding the Home button in any app.
