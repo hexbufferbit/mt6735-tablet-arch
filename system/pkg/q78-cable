@@ -1,6 +1,6 @@
 #!/bin/bash
 # q78-cable : the only thing the Mac's key may do on this tablet, over the USB cable (forced command in root's authorized_keys).
-#   status | check | receive NAME (package + signature as a tar on stdin; installed only if our Mac signed it) | log [prev|now|screen|boots|sleep|keyboard] | sleeptest N|show | reboot [bootloader]
+#   status | check | receive NAME (package + signature as a tar on stdin; installed only if our Mac signed it) | installed | log [prev|now|screen|boots|sleep|keyboard] | sleeptest N|show | reboot [bootloader]
 set -o pipefail; read -r cmd arg <<< "$SSH_ORIGINAL_COMMAND"
 case $cmd in
 status) echo "kernel $(uname -r)"; pacman -Q linux-q78 q78-tablet; echo "battery $(cat /sys/class/power_supply/*/capacity 2>/dev/null | head -1)%"; B=/sys/class/power_supply/battery; echo "power $(cat $B/status), $(($(cat $B/current_now)/1000)) mA, $(($(cat $B/voltage_now)/1000)) mV, cable $(cat /sys/class/power_supply/usb/online), screen $(cat /sys/class/drm/card0-DSI-1/dpms), light $(cat /sys/class/backlight/*/brightness | head -1), bar $(upower -i /org/freedesktop/UPower/devices/DisplayDevice | awk '/state:|icon-name/{printf "%s ",$2}')"; df -h / | awk 'NR==2{print "free",$4}'
@@ -20,9 +20,13 @@ receive)
 	c=$(cat /sys/class/power_supply/*/capacity 2>/dev/null | head -1); [ "${c:-100}" -ge 20 ] || { echo "battery is below 20%, charge first"; exit 1; }
 	t=$(mktemp -d /var/tmp/q78-XXXXXX); trap 'rm -rf $t' EXIT; tar x -C $t --no-same-owner "$arg" "$arg.sig" || exit 1
 	ssh-keygen -q -Y verify -f /usr/share/q78/kernel.pub -I q78-kernel -n q78 -s "$t/$arg.sig" < "$t/$arg" || { echo "signature is wrong, nothing changed"; exit 1; }
-	R=/var/lib/q78/repo; install -m644 "$t/$arg" $R/ && repo-add -q -R $R/q78.db.tar.gz "$R/$arg" && pacman -Sy --noconfirm --needed "${arg%-1-aarch64*}" 2>/dev/null || pacman -U --noconfirm --needed "$R/$arg" || exit 1
-	sync; echo "INSTALLED $arg" ;;
+	R=/var/lib/q78/repo; install -m644 "$t/$arg" $R/ && repo-add -q -R $R/q78.db.tar.gz "$R/$arg" || exit 1
+	# in a unit of its own: when the cable or the Mac goes away in the middle, pacman still finishes (it once stayed locked)
+	L=/var/log/q78-receive.txt; systemctl is-active -q q78-receive && { echo "an install is still running, see: installed"; exit 1; }
+	systemd-run -q --collect --wait --unit=q78-receive -p StandardOutput=truncate:$L -p StandardError=inherit /bin/bash -c 'pacman -Sy --noconfirm --needed "$1" || pacman -U --noconfirm --needed "$2" || { echo "NOT INSTALLED"; exit 1; }; sync; echo "INSTALLED $3"' q78 "${arg%-1-aarch64*}" "$R/$arg" "$arg"; r=$?
+	cat $L; exit $r ;;
+installed) systemctl is-active q78-receive; tail -15 /var/log/q78-receive.txt ;;
 sleeptest) case $arg in [1-9]|[1-9]u) systemd-run -q --collect --unit=q78-sleeptest /usr/bin/q78-sleeptest $arg && echo started ;; show) cat /var/log/q78-sleeptest.txt ;; *) echo 'sleeptest 1-9 | show' ;; esac ;;
 reboot) sync; [ "$arg" = bootloader ] && exec systemctl reboot --reboot-argument=bootloader; systemctl reboot ;;
-*) echo "status | check | receive NAME | log [prev|now|screen|boots|sleep|keyboard] | sleeptest N|show | reboot [bootloader]"; exit 1 ;;
+*) echo "status | check | receive NAME | installed | log [prev|now|screen|boots|sleep|keyboard] | sleeptest N|show | reboot [bootloader]"; exit 1 ;;
 esac

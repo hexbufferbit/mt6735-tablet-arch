@@ -3,5 +3,5 @@ Type=Application
 Name=Fast apps
 Comment=Choose the apps that open at once
 Icon=preferences-system
-Exec=/usr/bin/true
+Exec=/usr/bin/pkill -USR2 -f /usr/bin/q78-navbar
 Categories=Settings;

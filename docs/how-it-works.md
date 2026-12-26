@@ -159,3 +159,30 @@ start before this one) showed it: the second sleep's `rmmod wlan_gen2` ran while
 kernel faulted in `wlanRemove`. Two guards: `q78-sleep pre` waits until `q78-wake.service` is over and 6 s have passed since it ended;
 `q78-keys` ignores Power for 10 s (of awake time) after it asked for sleep, so extra presses neither light the screen nor ask again.
 The fault itself is still in the vendor driver.
+
+## Taken from omamobile (q78-tablet 1.38, kernel 7.4.0.29)
+[omamobile](https://github.com/omamobile/omamobile) (MIT) is a touch shell on Hyprland for phones and tablets, with a profile for another MediaTek tablet with 3 GB. Its shell is not used here (this graphics chip runs phosh well, Hyprland is not a safe bet on it); ideas and settings were, each only after a measurement on this tablet.
+
+| Idea | Measured here | Taken |
+|---|---|---|
+| zram with lz4 | writing 117 against 27 MB/s with zstd, a page back in 35 against 71 us; packs 3.8 to 1 instead of 5.7 | yes, `90-q78.conf` for zram-generator |
+| real-time threads do not ask for top speed (`sched_util_clamp_min_rt_default = 0`) | speed changes while scrolling 44 -> 30-32 a second, time at top speed 7 -> 3-4 %; idle 17 -> 13-14 changes; apps start equally fast | yes, needs `CONFIG_UCLAMP_TASK` (kernel .29) |
+| eMMC scheduler `none`, larger read-ahead | no difference | no |
+| `NO_AT_BRIDGE=1` | no difference (Xournal++ 5.0 s both ways) | no |
+| brightness by itself | there is no light sensor | no |
+| double tap to wake | virtual touchscreen: a double tap lights the screen, one tap or two slow ones do not | yes, in `q78-keys` |
+| sleep by itself | see below | yes, off until chosen |
+| Paste over the keyboard, search on the home page | | yes, in `q78-navbar` |
+
+The processor numbers are small: the lit screen itself uses far more than an idle processor.
+
+**Double tap**: `q78-keys` opens the touchscreen only while the screen is off, so touches cost nothing extra otherwise. It works with the screen off, not in sleep: there the touch chip has no power, only Power wakes.
+
+**Sleep by itself**: 5, 15, 30 or 60 minutes after the screen went off. Not while the cable is in, sound plays, more than 20 kB/s went over Wi-Fi in the last 30 s, or a program holds a sleep block (`systemd-inhibit`). `systemctl suspend --check-inhibitors` is no use for this: it also refuses because a user is logged in.
+
+Both are set on the page **Tablet** (home page) and kept in `/var/lib/q78/keys`; the page tells `q78-keys` with one letter through `/run/q78-cmd`: `T`/`t` double tap on/off, `0`-`4` the time, `v` paste, `V` paste in a terminal, `q` sleep if nothing objects. `Q78_TEST=1 q78-keys` turns minutes into 3 s and ignores the cable; `Q78_TOUCH=name` takes another touchscreen.
+
+**Home** also closes phosh's own overview, which used to stay open when the home page already was the active window (`OverviewActive` on `org.gnome.Shell` tells its state).
+
+### An interrupted install left pacman locked (1.38)
+A time limit on the Mac cut the cable session while pacman ran its last hooks; `/var/lib/pacman/db.lck` stayed and the next package was refused. `receive` now installs in a unit of its own (`q78-receive`), which finishes without the Mac; `installed` shows how it went. A leftover lock is removed at start (`r!` in `q78-memory.conf`). By hand, when no pacman runs: `sudo rm /var/lib/pacman/db.lck`.

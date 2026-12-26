@@ -1,6 +1,8 @@
 /* q78-keys: power + volume-down takes a screenshot, power + volume-up puts the last two apps side by side (so does a
  * letter written to /run/q78-cmd). Power alone: one press screen off/on (everything keeps running), two presses sleep,
  * holding it opens the menu of q78-navbar. The press that ends sleep only lights the screen (the letter w does it too). The volume keys are passed on unchanged.
+ * While the screen is off: a double tap lights it, and after a chosen time on battery the tablet goes to sleep by itself
+ * (ideas from omamobile's omamobile-doubletap and omamobile-sleepd, MIT). Both are chosen with letters too and kept in /var/lib/q78/keys.
  * The key devices are grabbed, so a screenshot neither changes the volume nor blanks the screen. If this program
  * stops, the kernel drops the grab and the keys work as usual. */
 #include <dirent.h>
@@ -39,7 +41,7 @@ static int find(const char *want)
 
 /* Window commands: one letter each. They come from the same virtual device as the real keys; it has too few keys to count
  * as a keyboard, so the on-screen keyboard stays in use. */
-static const int EXTRA[] = { KEY_LEFTMETA, KEY_LEFTALT, KEY_TAB, KEY_LEFT, KEY_RIGHT, KEY_ESC, KEY_A, KEY_W, KEY_F4, KEY_UP };
+static const int EXTRA[] = { KEY_LEFTMETA, KEY_LEFTALT, KEY_TAB, KEY_LEFT, KEY_RIGHT, KEY_ESC, KEY_A, KEY_W, KEY_F4, KEY_UP, KEY_LEFTCTRL, KEY_LEFTSHIFT, KEY_V };
 static void press(int mod, int c, int ms) { if (mod) key(mod, 1), usleep(20000); key(c, 1); usleep(20000); key(c, 0); if (mod) usleep(20000), key(mod, 0); usleep(ms * 1000); }
 static int screen_on(void)
 {
@@ -51,7 +53,7 @@ static int screen_on(void)
 static void run(const char *c) { signal(SIGCHLD, SIG_DFL); if (system(c)) fprintf(stderr, "failed: %s\n", c); }
 static void command(char c)
 {
-	if (!strchr("sbehrxf[]zomw", c) || fork()) return;
+	if (!strchr("sbehrxf[]zomwvVq", c) || fork()) return;
 	switch (c) {
 	case 'z': usleep(300000); if (screen_on()) press(0, KEY_POWER, 700); run("systemctl suspend"); break;
 	case 'w': usleep(300000); if (!screen_on()) press(0, KEY_POWER, 0); break;
@@ -66,19 +68,61 @@ static void command(char c)
 	case 'r': press(KEY_LEFTMETA, KEY_W, 0); break;
 	case 'x': press(KEY_LEFTALT, KEY_F4, 0); break;
 	case 'f': press(KEY_LEFTMETA, KEY_UP, 0); break;
+	case 'v': press(KEY_LEFTCTRL, KEY_V, 0); break;
+	case 'V': key(KEY_LEFTSHIFT, 1); press(KEY_LEFTCTRL, KEY_V, 0); key(KEY_LEFTSHIFT, 0); break;	/* paste in a terminal */
+	case 'q': run("COLUMNS=400 systemd-inhibit --list --no-legend --no-pager | grep -E '[ :]sleep[ :].* block' || exec systemctl suspend"); break;	/* asleep by itself: not while something asks to stay awake */
 	}
 	_exit(0);
+}
+/* what happens while the screen is off */
+#define CONF "/var/lib/q78/keys"
+static const int MINUTES[] = { 0, 5, 15, 30, 60 };	/* letters 0 to 4 */
+static long MIN = 60000, LOOK = 30000;	/* ms; Q78_TEST=1 makes both 3 s and leaves the cable out */
+static int tap2 = 1, nap;	/* double tap on/off; which of MINUTES */
+static void load(void) { FILE *f = fopen(CONF, "re"); if (f) { if (fscanf(f, "doubletap %d nap %d", &tap2, &nap) != 2 || nap < 0 || nap > 4) tap2 = 1, nap = 0; fclose(f); } }
+static void keep(void)
+{
+	FILE *f; mkdir("/var/lib/q78", 0755); f = fopen(CONF ".new", "we");
+	if (!f) return;
+	fchmod(fileno(f), 0644); fprintf(f, "doubletap %d nap %d\n", tap2, nap); fclose(f); rename(CONF ".new", CONF);
+}
+static long word(const char *p) { char b[32] = ""; int f = open(p, O_RDONLY | O_CLOEXEC); if (f < 0) return -1; if (read(f, b, 31) < 0) *b = 0; close(f); return *b >= '0' && *b <= '9' ? atol(b) : *b; }
+/* music plays, the cable is in, or the network is busy (a download): not the moment to sleep */
+static int busy(void)
+{
+	static long old; char p[80]; long n = 0; int i, b = 0;
+	for (i = 0; i < 4; i++) { snprintf(p, sizeof p, "/proc/asound/card0/pcm%dp/sub0/status", i); if (word(p) == 's') b = 1; }	/* "state: RUNNING", else "closed" */
+	if (MIN == 60000 && word("/sys/class/power_supply/usb/online") > 0) b = 1;
+	n = word("/sys/class/net/wlan0/statistics/rx_bytes") + word("/sys/class/net/wlan0/statistics/tx_bytes");
+	if (old && n - old > 30 * 20000L) b = 1;	/* over 20 kB/s in the last 30 s */
+	old = n; return b;
+}
+struct tap { long down, up; int x, y, ux, uy; };
+static int doubled(struct tap *t, const struct input_event *e)
+{
+	if (e->type == EV_ABS && e->code == ABS_MT_POSITION_X) t->x = e->value;
+	else if (e->type == EV_ABS && e->code == ABS_MT_POSITION_Y) t->y = e->value;
+	else if (e->type == EV_KEY && e->code == BTN_TOUCH) {
+		if (e->value) t->down = now();
+		else if (t->down) {
+			int shortly = now() - t->down < 300, near = (t->ux < 0 || abs(t->x - t->ux) < 150) && (t->uy < 0 || abs(t->y - t->uy) < 150), second = t->up && t->down - t->up < 400;
+			t->down = 0; t->up = shortly ? now() : 0; t->ux = t->x; t->uy = t->y;
+			if (shortly && second && near) { t->up = 0; return 1; }
+		}
+	}
+	return 0;
 }
 int main(void)
 {
 	static const int K[3] = { KEY_POWER, KEY_VOLUMEDOWN, KEY_VOLUMEUP };
 	int down[3] = { 0 }, sent[3] = { 0 }, combo = 0, i, n;
-	struct pollfd p[3] = { { find("mtk-pmic-keys"), POLLIN }, { find("mt6779-keypad"), POLLIN }, { -1, POLLIN } };
+	struct pollfd p[4] = { { find("mtk-pmic-keys"), POLLIN }, { find("mt6779-keypad"), POLLIN }, { -1, POLLIN }, { -1, POLLIN } };
+	struct tap tp = { 0 }; long dark = 0, look = 0; const char *touch = getenv("Q78_TOUCH") ?: "silead_ts";
 	long t0 = 0, hold = 0, last = 0, asleep = skew(), woke = -9999, zz = 0; int menu = 0; char b[8];
 	struct uinput_setup s = { .id = { .bustype = BUS_VIRTUAL, .vendor = 0x78, .product = 1 }, .name = "Q78 keys" };
 	struct input_event e;
 
-	signal(SIGCHLD, SIG_IGN);
+	signal(SIGCHLD, SIG_IGN); load(); if (getenv("Q78_TEST")) MIN = LOOK = 3000;
 	if (p[0].fd < 0 || p[1].fd < 0) return fprintf(stderr, "no key device\n"), 1;
 	ui = open("/dev/uinput", O_WRONLY | O_CLOEXEC);
 	if (ui < 0) return perror("uinput"), 1;
@@ -90,7 +134,27 @@ int main(void)
 		long next = t0 ? t0 + WAIT : 0; int wait;
 		if (hold && (!next || hold < next)) next = hold;
 		wait = next ? next - now() : -1; if (next && wait < 0) wait = 0;
-		if (poll(p, 3, wait) == 0) {
+		if ((tap2 || nap) && (!next || wait > 1500)) wait = 1500;	/* how soon it notices that the screen went off */
+		n = poll(p, 4, wait);
+		if (tap2 || nap || dark) {
+			int off = !screen_on();
+			if (off && !dark) {
+				dark = now(); look = dark + LOOK; busy(); tp = (struct tap){ .x = -1, .y = -1 };	/* a place is told only when it changes: -1 not known yet */
+				if (tap2) p[3].fd = find(touch);	/* read only in the dark, so that touches cost nothing here otherwise */
+			} else if (!off && dark) {
+				dark = 0; if (p[3].fd >= 0) close(p[3].fd), p[3].fd = -1;
+			}
+			if (dark && nap && now() >= look) {
+				look = now() + LOOK;
+				if (!busy() && now() - dark >= MINUTES[nap] * MIN) dark = now(), command('q');
+			}
+		}
+		if (n > 0 && p[3].revents) {
+			while (poll(&p[3], 1, 0) > 0 && read(p[3].fd, &e, sizeof e) == sizeof e) if (doubled(&tp, &e)) { command('w'); break; }
+			if (p[3].revents & (POLLERR | POLLHUP)) close(p[3].fd), p[3].fd = -1;
+			if (!p[0].revents && !p[1].revents && !p[2].revents) continue;
+		}
+		if (n == 0) {
 			if (t0 && now() >= t0 + WAIT) {	/* the second key did not come */
 				for (i = 1; i < 3; i++) if (down[i] && !sent[i]) { key(K[i], 1); sent[i] = 1; }
 				t0 = 0;
@@ -99,7 +163,7 @@ int main(void)
 			continue;
 		}
 		if (skew() - asleep > 300) asleep = skew(), woke = now(), last = 0;
-		if (p[2].revents) { if (read(p[2].fd, b, sizeof b) > 0) { if (*b == 'z') zz = now(); command(*b); } continue; }
+		if (p[2].revents) { if (read(p[2].fd, b, sizeof b) > 0) { if (*b == 'z') zz = now(); if (*b == 'T' || *b == 't') tap2 = *b == 'T', dark = 0, keep(); else if (*b >= '0' && *b <= '4') nap = *b - '0', keep(); else command(*b); } continue; }
 		n = read(p[p[0].revents ? 0 : 1].fd, &e, sizeof e); if (n != sizeof e) return 1;
 		if (e.type != EV_KEY || e.value == 2) continue;
 		for (i = 0; i < 3 && K[i] != e.code; i++) ;

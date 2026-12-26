@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Tablet
+Comment=Double tap to wake, sleep by itself
+Icon=cs-tablet
+Keywords=sleep;battery;wake;screen;power;
+Exec=/usr/bin/pkill -WINCH -f /usr/bin/q78-navbar
+Categories=Settings;
