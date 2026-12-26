@@ -1,4 +1,4 @@
-"""Parts of the home page and the keyboard row, used by q78-navbar: weather, calendar, notes, music, emoji, the blurred wallpaper.
+"""Parts of the home page and the keyboard row, used by q78-navbar: weather, calendar, notes, music, emoji.
 The set of widgets and the row over the keyboard follow omamobile (MIT, github.com/omamobile/omamobile); the code is our own."""
 import calendar,datetime,json,os,subprocess,threading,time,urllib.parse,urllib.request
 import gi
@@ -225,13 +225,3 @@ class KeyRow(Gtk.Window):
     def up(self,on):
         if self.more: self.more.hide()
         self.set_visible(on)
-
-def blur(path):
-    """a small soft copy of the wallpaper, for behind the terminal; made once per wallpaper"""
-    out=CACHE+'/blur.png'; mark=CACHE+'/blur.of'; now=f'{path} {os.path.getmtime(path)} 5'
-    try:
-        if os.path.exists(out) and open(mark).read()==now: return out
-    except OSError: pass
-    B=GdkPixbuf.InterpType.BILINEAR; p=GdkPixbuf.Pixbuf.new_from_file(path); w,h=p.get_width(),p.get_height(); k=40/min(w,h)
-    for s in(1,2,1,4,1,8): p=p.scale_simple(max(1,round(w*k*s)),max(1,round(h*k*s)),B)
-    os.makedirs(CACHE,exist_ok=True); new=f'{out}.{threading.get_ident()}'; p.savev(new,'png',[],[]); os.replace(new,out); write(mark,now); return out

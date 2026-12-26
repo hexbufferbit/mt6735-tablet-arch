@@ -345,7 +345,7 @@ class Home(Gtk.Window):
     """wallpaper, a search field and the list of apps, like dmenu; hold an app to pin or remove it"""
     def __init__(self):
         super().__init__(); self.set_app_paintable(True); self.get_style_context().add_class('home'); self.set_title('Home'); self.set_decorated(False); self.connect('delete-event',lambda *_: True)   # an ordinary window that is always there
-        self.pic=None; self.size=None; self.small=self.growing=self.soft=False; self.haze=None; self.wait=0; self.connect('draw',self.paint); self.connect('size-allocate',self.sized)
+        self.pic=None; self.size=None; self.small=self.growing=False; self.wait=0; self.connect('draw',self.paint); self.connect('size-allocate',self.sized)
         self.icons=Gio.Settings.new('org.gnome.desktop.interface'); self.wall=Gio.Settings.new('org.gnome.desktop.background')
         self.wall.connect('changed',lambda *_: setattr(self,'size',None)); self.mon=Gio.AppInfoMonitor.get(); self.stale=True; self.mon.connect('changed',self.changed); self.late=0
         self.line=Status(); self.line.set_margin_start(24); self.line.set_margin_top(18); self.line.set_margin_bottom(10); self.v=Gtk.Box(orientation=Gtk.Orientation.VERTICAL); self.v.pack_start(self.line,False,False,0)
@@ -389,27 +389,19 @@ class Home(Gtk.Window):
         return True
     def tuck(self):
         """behind an app that covers everything the home page shrinks to a dot: phoc draws hidden windows too, which made apps a third slower"""
-        self.wait=0; hid=not self.soft and not W.at_home() and any(2 in w['state'] and 0 in w['state'] for _,w in W.apps())
+        self.wait=0; hid=not W.at_home() and any(2 in w['state'] and 0 in w['state'] for _,w in W.apps())
         if hid and not self.small: self.small=True; self.v.hide(); self.unmaximize(); self.resize(1,1)
         elif not hid: self.grow()
         return False
     def grow(self):
         if self.small: self.small=False; self.growing=True; self.maximize(); GLib.timeout_add(500,self.full)
     def full(self,*_):
-        if self.growing and not self.small: self.growing=False; self.soft or self.v.show(); self.queue_draw()
+        if self.growing and not self.small: self.growing=False; self.v.show(); self.queue_draw()
         return False
     def sized(self,_,a):      # its content only comes back at full size, not squeezed for a moment
         if self.growing and a.width>=600: GLib.idle_add(self.full)
     def look(self):
-        # the terminal is see-through: behind it this page shows only the blurred wallpaper. The graphics chip lays the two together;
-        # a picture inside the terminal would be drawn by the processor, 45 to 180 % more work while text runs
-        soft=not W.at_home() and any(w['app'].lower() in TERM and 1 not in w['state'] and (2 in w['state'] or 0 not in w['state']) for _,w in W.apps())
-        if soft!=self.soft:
-            self.soft=soft; self.haze=None
-            if soft: self.v.hide()
-            elif not self.small and not self.growing: self.v.show()
-            self.queue_draw()
-        if soft or W.at_home() or not W.apps():
+        if W.at_home() or not W.apps():
             if self.wait: GLib.source_remove(self.wait); self.wait=0
             self.grow()
         elif not self.small:
@@ -418,23 +410,12 @@ class Home(Gtk.Window):
     def paint(self,_,cr):
         if self.small or self.growing: return True
         w,h=self.get_allocated_width(),self.get_allocated_height()
-        if self.soft:
-            if not self.haze or self.haze[0]!=(w,h):
-                f=None
-                try:
-                    p=GdkPixbuf.Pixbuf.new_from_file(H.blur(GLib.filename_from_uri(self.wall.get_string('picture-uri-dark'))[0])); k=max(w/p.get_width(),h/p.get_height()); p=p.scale_simple(round(p.get_width()*k),round(p.get_height()*k),GdkPixbuf.InterpType.BILINEAR)
-                    f=cairo.ImageSurface(cairo.Format.RGB24,w,h); c=cairo.Context(f); Gdk.cairo_set_source_pixbuf(c,p,(w-p.get_width())/2,(h-p.get_height())/2); c.paint()
-                except (GLib.Error,OSError) as e: print(e,flush=True)
-                self.haze=((w,h),f)
-            cr.set_source_surface(self.haze[1]) if self.haze[1] else cr.set_source_rgb(.03,.05,.08)
-            cr.paint(); return True
         if self.size!=(w,h):
             self.size=(w,h); self.pic=None
             try:
                 p=GdkPixbuf.Pixbuf.new_from_file(GLib.filename_from_uri(self.wall.get_string('picture-uri-dark'))[0]); k=max(w/p.get_width(),h/p.get_height())
                 p=p.scale_simple(round(p.get_width()*k),round(p.get_height()*k),GdkPixbuf.InterpType.BILINEAR); 
                 self.pic=cairo.ImageSurface(cairo.Format.RGB24,w,h); c=cairo.Context(self.pic); c.set_source_rgb(.03,.05,.08); c.paint(); Gdk.cairo_set_source_pixbuf(c,p,(w-p.get_width())/2,(h-p.get_height())/2); c.paint_with_alpha(.75)
-                threading.Thread(target=H.blur,args=(GLib.filename_from_uri(self.wall.get_string('picture-uri-dark'))[0],),daemon=True).start()
             except GLib.Error as e: print(e,flush=True)
         if self.pic: cr.set_source_surface(self.pic)
         else: cr.set_source_rgb(.03,.05,.08)
@@ -455,7 +436,7 @@ class Home(Gtk.Window):
         for i in sorted((i for i in Gio.AppInfo.get_all() if i.should_show()),key=pos): self.grid.add(self.button(i))
         for c in self.grid.get_children(): c.set_can_focus(False)
         self.v.show_all()
-        if self.small or self.growing or self.soft: self.v.hide()
+        if self.small or self.growing: self.v.hide()
     def launch(self,b,i):
         if i.get_id()=='q78-fast.desktop': fast.open(); return
         if i.get_id()=='q78-tablet.desktop': tablet.open(); return
