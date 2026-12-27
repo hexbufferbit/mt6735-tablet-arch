@@ -16,7 +16,7 @@ i 644 $F/flow.py usr/lib/q78/flow.py; i 644 $F/mm.py usr/lib/q78/mm.py; i 755 $F
 # no sound for the cable: switched off in the settings, and the sound theme has none for it either
 i 644 $F/sound/index.theme usr/share/sounds/q78/index.theme; for x in power-plug power-unplug power-plug-battery power-unplug-battery device-added device-removed; do install -Dm644 /dev/null $D/usr/share/sounds/q78/stereo/$x.disabled; done
 i 644 $F/icons/index.theme usr/share/icons/Q78/index.theme; for x in apps places mimetypes; do ln -s ../Papirus/64x64/$x $D/usr/share/icons/Q78/$x; done; i 644 $P/90-q78-icons.hook usr/share/libalpm/hooks/90-q78-icons.hook
-i 644 $F/dconf usr/share/q78/dconf;
+i 644 $F/dconf usr/share/q78/dconf; i 644 $F/dconf.locks etc/dconf/db/local.d/locks/q78;
 i 644 $F/q78-memory.conf usr/lib/tmpfiles.d/q78-memory.conf; i 755 $F/umtprd usr/bin/umtprd; i 644 $F/umtprd.conf etc/umtprd/umtprd.conf; i 644 $F/q78-mtp.service usr/lib/systemd/system/q78-mtp.service; i 644 $F/q78-cards.service usr/lib/systemd/system/q78-cards.service
 i 644 $F/61-q78-touch.rules usr/lib/udev/rules.d/61-q78-touch.rules; i 644 $F/62-q78-sound.rules usr/lib/udev/rules.d/62-q78-sound.rules; i 644 $F/50-q78-format.conf usr/share/wireplumber/wireplumber.conf.d/50-q78-format.conf; for x in us ir; do i 644 $F/keyboards/$x.yaml usr/share/q78/keyboards/$x.yaml; done; for x in number pin; do i 644 $F/keyboards/$x/us.yaml usr/share/q78/keyboards/$x.yaml; done; i 644 $F/osk.css usr/share/q78/osk.css
 i 755 $F/q78-ready usr/bin/q78-ready; i 755 $F/q78-ready.so usr/lib/q78/ready.so; i 644 $F/ready.default usr/share/q78/ready.default; i 644 $F/ready.wait usr/share/q78/ready.wait; i 644 $F/q78-fast.desktop usr/share/applications/q78-fast.desktop

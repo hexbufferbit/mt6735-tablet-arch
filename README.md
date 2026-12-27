@@ -80,8 +80,8 @@ a Docker image, volumes and tools set up as on that machine. Read them as a prec
 
 Phosh alone was not enough on an 800 x 1280 screen with three hardware keys, so a few small programs were added:
 
-- **`q78-navbar`** (Python, GTK layer-shell): bottom bar with Back / Home / open apps / side by side / keyboard, with
-  a home page after dwm and dmenu (status line, search, one list of apps), automatic tiling of the last two apps (`[M]` / `[]=`),
+- **`q78-navbar`** (Python, GTK layer-shell): bottom bar with Back / Home / open apps / keyboard, with
+  a home page after dwm and dmenu (status line, search, one list of apps), every app always full screen,
   a Paste / Emoji / Hide row over the keyboard, "Clear all" that really ends apps, hold-to-uninstall, and a page for
   double tap and automatic sleep.
 - **`q78-ready`** ("Fast apps"): chosen apps wait in memory without a window so a tap shows them at once. On this CPU an app's start

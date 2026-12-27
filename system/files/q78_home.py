@@ -12,7 +12,7 @@ def write(path,text):
 def read(path,otherwise):
     try: return json.load(open(path))
     except (OSError,ValueError): return otherwise
-conf={'widgets':['weather','calendar','notes','music'],'first':None,'city':None,'tile':False}
+conf={'widgets':['weather','calendar','notes','music'],'first':None,'city':None,'awake':False}
 _c=read(CONF,{}); conf.update({k:v for k,v in _c.items() if k in conf} if isinstance(_c,dict) else {})
 def keep(**k): conf.update(k); write(CONF,json.dumps(conf,ensure_ascii=False,indent=1))
 

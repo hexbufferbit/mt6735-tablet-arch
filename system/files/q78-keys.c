@@ -1,5 +1,4 @@
-/* q78-keys: power + volume-down takes a screenshot, power + volume-up puts the last two apps side by side (so does a
- * letter written to /run/q78-cmd). Power alone: one press screen off/on (everything keeps running), two presses sleep,
+/* q78-keys: power + volume-down takes a screenshot; letters written to /run/q78-cmd press keys. Power alone: one press screen off/on (everything keeps running), two presses sleep,
  * holding it opens the menu of q78-navbar. The press that ends sleep only lights the screen (the letter w does it too). The volume keys are passed on unchanged.
  * While the screen is off: a double tap lights it, and after a chosen time on battery the tablet goes to sleep by itself
  * (ideas from omamobile's omamobile-doubletap and omamobile-sleepd, MIT). Both are chosen with letters too and kept in /var/lib/q78/keys.
@@ -41,7 +40,7 @@ static int find(const char *want)
 
 /* Window commands: one letter each. They come from the same virtual device as the real keys; it has too few keys to count
  * as a keyboard, so the on-screen keyboard stays in use. */
-static const int EXTRA[] = { KEY_LEFTMETA, KEY_LEFTALT, KEY_TAB, KEY_LEFT, KEY_RIGHT, KEY_ESC, KEY_A, KEY_W, KEY_F4, KEY_UP, KEY_LEFTCTRL, KEY_LEFTSHIFT, KEY_V, KEY_M };
+static const int EXTRA[] = { KEY_LEFTMETA, KEY_LEFTALT, KEY_LEFT, KEY_ESC, KEY_A, KEY_W, KEY_F4, KEY_LEFTCTRL, KEY_LEFTSHIFT, KEY_V, KEY_M };
 static void press(int mod, int c, int ms) { if (mod) key(mod, 1), usleep(20000); key(c, 1); usleep(20000); key(c, 0); if (mod) usleep(20000), key(mod, 0); usleep(ms * 1000); }
 static int screen_on(void)
 {
@@ -59,16 +58,12 @@ static void command(char c)
 	case 'w': usleep(300000); if (!screen_on()) press(0, KEY_POWER, 0); break;
 	case 'o': if (screen_on()) press(0, KEY_POWER, 0); break;
 	case 'm': if (!screen_on()) press(0, KEY_POWER, 400); run("pkill -USR1 -f '^/usr/bin/python3 /usr/bin/q78-navbar'"); break;
-	case 's': press(KEY_LEFTMETA, KEY_LEFT, 600); press(KEY_LEFTALT, KEY_TAB, 900); press(KEY_LEFTMETA, KEY_RIGHT, 0); break;
-	case '[': press(KEY_LEFTMETA, KEY_LEFT, 0); break;
-	case ']': press(KEY_LEFTMETA, KEY_RIGHT, 0); break;
 	case 'b': press(KEY_LEFTALT, KEY_LEFT, 0); break;
 	case 'e': press(0, KEY_ESC, 0); break;
 	case 'h': press(KEY_LEFTMETA, KEY_A, 0); break;
 	case 'r': press(KEY_LEFTMETA, KEY_W, 0); break;
 	case 'x': press(KEY_LEFTALT, KEY_F4, 0); break;
 	case 'n': press(KEY_LEFTMETA, KEY_M, 0); break;	/* the top bar's page, up or down */
-	case 'f': press(KEY_LEFTMETA, KEY_UP, 0); break;
 	case 'v': press(KEY_LEFTCTRL, KEY_V, 0); break;
 	case 'V': key(KEY_LEFTSHIFT, 1); press(KEY_LEFTCTRL, KEY_V, 0); key(KEY_LEFTSHIFT, 0); break;	/* paste in a terminal */
 	case 'q': run("COLUMNS=400 systemd-inhibit --list --no-legend --no-pager | grep -E '[ :]sleep[ :].* block' || exec systemctl suspend"); break;	/* asleep by itself: not while something asks to stay awake */
@@ -178,7 +173,6 @@ int main(void)
 			for (n = 1; n < 3; n++) if ((i == 0 || i == n) && down[0] && down[n] && !sent[0] && !sent[n]) combo = n;
 			if (combo) t0 = hold = 0; else t0 = now();
 			if (combo == 1 && !fork()) { execl("/usr/bin/q78-screenshot", "q78-screenshot", (char *)0); _exit(1); }
-			if (combo == 2) command('s');
 		} else {
 			if (i == 0) {
 				hold = 0;

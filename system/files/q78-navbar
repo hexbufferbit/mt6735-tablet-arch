@@ -1,6 +1,6 @@
 #!/usr/bin/python3
-"""q78-navbar : back, home, open apps and side-by-side buttons along the bottom of the screen.
-Also opens every new app window full size (dialogs keep their own size). Window list: the compositor's
+"""q78-navbar : back, home, open apps and keyboard buttons along the bottom of the screen.
+Every app fills the screen, always (dialogs keep their own size). Window list: the compositor's
 wlr-foreign-toplevel protocol, spoken directly. Home is a plain page of apps. When the last window of an app closes,
 whatever it left running is stopped too."""
 import glob,math,os,re,signal,socket,struct,subprocess,sys,threading,time
@@ -37,20 +37,6 @@ class Windows:
     def apps(self): return [(o,w) for o,w in self.win.items() if not w['parent'] and w['app']!=HOME]
     def home(self): return next((o for o,w in self.win.items() if w['app']==HOME),None)
     def at_home(self): o=self.home(); return o is not None and 2 in self.win[o]['state']
-    busy=0
-    def arrange(self):
-        """[]= : the newest app left, the one used before it right; a single app fills the screen. [M] : all fill it"""
-        if self.busy: GLib.source_remove(self.busy)
-        self.busy=GLib.timeout_add(500,self.place)
-    def place(self):
-        self.busy=0; two=sorted(self.apps(),key=lambda x: -x[1].get('used',0))[:2]
-        if not H.conf['tile'] or len(two)<2:
-            for o,w in self.apps():
-                if 0 not in w['state']: self.put(o,0)
-            return False
-        (l,_),(r,_)=two; step=[lambda: self.activate(r),lambda: send(']'),lambda: self.activate(l),lambda: send('[')]      # the newest one last: it stays in use
-        for n,f in enumerate(step): GLib.timeout_add(1+n*350,lambda f=f: f() and False)
-        return False
     def close_top(self):
         for o,w in self.apps():
             if 2 in w['state']: self.close(o); return
@@ -79,13 +65,12 @@ class Windows:
             elif op==7: w['parent']=struct.unpack('<I',b)[0]
             elif op==6:
                 del self.win[o]; self.put(o,7); self.changed()
-                if w['app'] and w['app']!=HOME and not w['parent']: GLib.timeout_add(1500,end,w['app']); H.conf['tile'] and not self.at_home() and self.arrange()
+                if w['app'] and w['app']!=HOME and not w['parent']: GLib.timeout_add(1500,end,w['app'])
             elif op==5:
-                if w['new'] and not w['parent'] and 0 not in w['state'] and 3 not in w['state']: self.put(o,0)
+                if not w['parent'] and w['app']!=HOME and 0 not in w['state'] and 3 not in w['state']: self.put(o,0)      # new, or made smaller by whatever means
                 on=2 in w['state']
                 if on and not w.get('on'): w['used']=time.monotonic()
                 if w['new'] and not w['parent'] and not on: self.activate(o)
-                if w['new'] and not w['parent'] and w['app']!=HOME and H.conf['tile']: w['used']=time.monotonic(); self.arrange()
                 w['new']=False; w['on']=on; self.changed()
 
 css=Gtk.CssProvider(); css.load_from_data(b'''window.bar{background:#0b0e13} window.sheet{background:rgba(0,0,0,.45)}
@@ -96,7 +81,7 @@ css=Gtk.CssProvider(); css.load_from_data(b'''window.bar{background:#0b0e13} win
  .card button.on{background:rgba(23,147,209,.22)} .card button.all{background:rgba(255,255,255,.08);min-height:48px;font-weight:700} .card button:active{background:rgba(23,147,209,.5)} window.vpn{background:transparent} .vpn label{font-size:12px;font-weight:700} .vpn{color:#4cc2ff}
  window.home,.home scrolledwindow,.home viewport,.home flowbox{background:none}
  window.opening{background:transparent} .opening .card{background:rgba(20,26,34,.94);border-radius:26px;padding:16px} .opening label{color:#e8edf3;font-weight:600}
- .home label{color:#e8edf3} .home label.name{font-size:17px;font-weight:500} .home label.line,.bar button label{font-family:monospace;font-size:14px;font-weight:600} .home label.line{color:#9fb3c4}
+ .home label{color:#e8edf3} .home label.name{font-size:17px;font-weight:500} .home label.line{font-family:monospace;font-size:14px;font-weight:600} .home label.line{color:#9fb3c4}
  .home button{background:none;border:none;box-shadow:none;border-radius:10px;padding:0 14px;min-height:58px} .home button:active,.home button.wait{background:rgba(23,147,209,.35)} .home button.hit{background:#1793d1}
  .home entry{background:rgba(20,26,34,.72);border:1px solid rgba(255,255,255,.10);border-radius:10px;min-height:52px;padding:0 16px;color:#e8edf3;box-shadow:none;font-size:16px;caret-color:#4cc2ff} .home entry:focus{border-color:#1793d1}
  cursor-handle{opacity:0;background:none;border:none;box-shadow:none;-gtk-icon-source:none}
@@ -355,7 +340,7 @@ class Home(Gtk.Window):
     """wallpaper, a search field and the list of apps, like dmenu; hold an app to pin or remove it"""
     def __init__(self):
         super().__init__(); self.set_app_paintable(True); self.get_style_context().add_class('home'); self.set_title('Home'); self.set_decorated(False); self.connect('delete-event',lambda *_: True)   # an ordinary window that is always there
-        self.pic=None; self.size=None; self.small=self.growing=False; self.wait=0; self.connect('draw',self.paint); self.connect('size-allocate',self.sized)
+        self.pic=None; self.size=None; self.small=False; self.wait=0; self.connect('draw',self.paint)
         self.icons=Gio.Settings.new('org.gnome.desktop.interface'); self.wall=Gio.Settings.new('org.gnome.desktop.background')
         self.wall.connect('changed',lambda *_: setattr(self,'size',None)); self.mon=Gio.AppInfoMonitor.get(); self.stale=True; self.mon.connect('changed',self.changed); self.late=0
         self.line=Status(); self.line.set_margin_start(24); self.line.set_margin_top(18); self.line.set_margin_bottom(10); self.v=Gtk.Box(orientation=Gtk.Orientation.VERTICAL); self.v.pack_start(self.line,False,False,0)
@@ -398,18 +383,13 @@ class Home(Gtk.Window):
         if W.at_home(): self.line.update()
         return True
     def tuck(self):
-        """behind an app that covers everything the home page shrinks to a dot: phoc draws hidden windows too, which made apps a third slower"""
+        """behind an app the home page is taken away: phoc draws covered windows too, which made apps a third slower"""
         self.wait=0; hid=not W.at_home() and any(2 in w['state'] and 0 in w['state'] for _,w in W.apps())
-        if hid and not self.small: self.small=True; self.v.hide(); self.unmaximize(); self.resize(1,1)
+        if hid and not self.small: self.small=True; self.hide()
         elif not hid: self.grow()
         return False
     def grow(self):
-        if self.small: self.small=False; self.growing=True; self.maximize(); GLib.timeout_add(500,self.full)
-    def full(self,*_):
-        if self.growing and not self.small: self.growing=False; self.v.show(); self.queue_draw()
-        return False
-    def sized(self,_,a):      # its content only comes back at full size, not squeezed for a moment
-        if self.growing and a.width>=600: GLib.idle_add(self.full)
+        if self.small: self.small=False; self.maximize(); self.show()
     def look(self):
         if W.at_home() or not W.apps():
             if self.wait: GLib.source_remove(self.wait); self.wait=0
@@ -418,7 +398,6 @@ class Home(Gtk.Window):
             if self.wait: GLib.source_remove(self.wait)
             self.wait=GLib.timeout_add(900,self.tuck)
     def paint(self,_,cr):
-        if self.small or self.growing: return True
         w,h=self.get_allocated_width(),self.get_allocated_height()
         if self.size!=(w,h):
             self.size=(w,h); self.pic=None
@@ -446,7 +425,6 @@ class Home(Gtk.Window):
         for i in sorted((i for i in Gio.AppInfo.get_all() if i.should_show()),key=pos): self.grid.add(self.button(i))
         for c in self.grid.get_children(): c.set_can_focus(False)
         self.v.show_all()
-        if self.small or self.growing: self.v.hide()
     def launch(self,b,i):
         if i.get_id()=='q78-fast.desktop': fast.open(); return
         if i.get_id()=='q78-tablet.desktop': tablet.open(); return
@@ -522,13 +500,12 @@ def tap(c):
         if c=='b': return
     if c=='b' and osk_down(): return
     if c=='home': leave_overview(); return home.open()
-    if c=='s': H.keep(tile=not H.conf['tile']); sign(); return W.arrange()
     if c=='b' and W.at_home(): return
     send(c)
 box=Gtk.Box(homogeneous=True,halign=Gtk.Align.CENTER,spacing=36)
-# long press: Escape / the top bar's page / close the app / full size
-for icon,cmd,tip,hold in(('go-previous-symbolic','b','Back','e'),('go-home-symbolic','home','Home','n'),('view-app-grid-symbolic','apps','Open apps','x'),('view-dual-symbolic','s','Layout','f'),('input-keyboard-symbolic','k','Keyboard','osk')):
-    b=Gtk.Button() if cmd=='s' else Gtk.Button.new_from_icon_name(icon,Gtk.IconSize.LARGE_TOOLBAR); b.set_can_focus(False); b.get_accessible().set_name(tip); b.held=False
+# long press: Escape / the top bar's page / close the app / start the keyboard anew
+for icon,cmd,tip,hold in(('go-previous-symbolic','b','Back','e'),('go-home-symbolic','home','Home','n'),('view-app-grid-symbolic','apps','Open apps','x'),('input-keyboard-symbolic','k','Keyboard','osk')):
+    b=Gtk.Button.new_from_icon_name(icon,Gtk.IconSize.LARGE_TOOLBAR); b.set_can_focus(False); b.get_accessible().set_name(tip); b.held=False
     def click(b,c=cmd):
         if b.held: b.held=False
         else: tap(c)
@@ -537,15 +514,13 @@ for icon,cmd,tip,hold in(('go-previous-symbolic','b','Back','e'),('go-home-symbo
         g=Gtk.GestureLongPress.new(b); g.set_propagation_phase(Gtk.PropagationPhase.CAPTURE); b.g=g
         def held(*_,c=hold,b=b): b.held=True; W.close_top() if c=='x' else osk_restart() if c=='osk' else (c=='n' and osk_down(),send(c)); GLib.timeout_add(1500,lambda: setattr(b,'held',False))
         g.connect('pressed',held)
-    if cmd=='s': layout=b
     box.pack_start(b,True,True,0)
 row=H.KeyRow(lambda: send('V' if any(2 in x['state'] and x['app'].lower() in TERM+('foot','org.gnome.ptyxis') for _,x in W.win.items()) else 'v'),osk_down,css)      # in a terminal Ctrl+Shift+V
 guard=None; locked=False
 def watch():
     """while the top bar's page is open no window is the active one: then the line is phosh's again, to put the page away"""
     if guard: guard.set_visible(not locked and any(2 in x['state'] for x in W.win.values()))
-def sign(): layout.set_label('[]=' if H.conf['tile'] else '[M]')
-sign(); w.add(box)
+w.add(box)
 # phosh's own overview (a second search, a second list, its keyboard) opens from the line above the buttons, which is easily
 # touched while the bar is pulled or put away. This page does all of that, so an unseen window keeps fingers off that line
 guard=Gtk.Window(); guard.set_app_paintable(True); v=guard.get_screen().get_rgba_visual(); v and guard.set_visual(v); guard.connect('draw',lambda _,c: (c.set_operator(cairo.Operator.CLEAR),c.paint(),True)[2])
@@ -558,4 +533,7 @@ def lock(c,s,p,i,n,a):
 bus=Gio.bus_get_sync(Gio.BusType.SESSION,None); bus.signal_subscribe('sm.puri.OSK0','org.freedesktop.DBus.Properties','PropertiesChanged','/sm/puri/OSK0',None,0,lambda c,s,p,i,n,a: 'Visible' in a.unpack()[1] and row.up(a.unpack()[1]['Visible'])); bus.signal_subscribe(None,'org.gnome.ScreenSaver','ActiveChanged',None,None,0,lock)
 try: w.set_visible(not bus.call_sync('org.gnome.ScreenSaver','/org/gnome/ScreenSaver','org.gnome.ScreenSaver','GetActive',None,None,0,2000,None).unpack()[0]); locked=not w.get_visible(); watch()
 except GLib.Error as e: print(e,flush=True)
+if not H.conf.get('awake'):      # once: the screen no longer dims or goes dark by itself, whatever was chosen before; Settings can still change it
+    for p,k in(('org.gnome.desktop.session','idle-delay'),('org.gnome.settings-daemon.plugins.power','idle-dim')): Gio.Settings.new(p).reset(k)
+    H.keep(awake=True)
 signal.signal(signal.SIGINT,signal.SIG_DFL); home.open(); Gtk.main()

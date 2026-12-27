@@ -28,8 +28,6 @@ class Hint:
         s.want=want; s.w.show(); s.t=GLib.timeout_add_seconds(SHOW,s.gone)
     def gone(s): s.t=0; s.w.hide(); return False
     def turn(s,*_): s.hide(); subprocess.run(['wlr-randr','--output',screen()[0],'--transform',s.want])
-# the shell turns "every app fills the screen" back on when no keyboard is attached; this tablet wants windows too
-win=Gio.Settings.new('sm.puri.phoc'); free=lambda *_: win.get_boolean('auto-maximize') and win.set_boolean('auto-maximize',False); win.connect('changed::auto-maximize',free); free()
 h=Hint()
 # The sensor service reports a turn only when the tablet stands almost upright. A tablet read in the hand leans much less,
 # so look at the sensor itself: 20 degrees of lean is enough, twice in a row, with one direction clearly winning.

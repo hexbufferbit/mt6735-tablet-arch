@@ -1,9 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=دو پنجره کنار هم
-Name[en]=Side by Side
-GenericName=Split screen
-Exec=sh -c "sleep 0.6; echo s > /run/q78-cmd"
-Icon=view-dual-symbolic
-Categories=Utility;
-X-Purism-FormFactor=Workstation;Mobile;

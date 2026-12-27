@@ -199,10 +199,14 @@ Both are set on the page **Tablet** (home page) and kept in `/var/lib/q78/keys`;
 ### An interrupted install left pacman locked (1.38)
 A time limit on the Mac cut the cable session while pacman ran its last hooks; `/var/lib/pacman/db.lck` stayed and the next package was refused. `receive` now installs in a unit of its own (`q78-receive`), which finishes without the Mac; `installed` shows how it went. A leftover lock is removed at start (`r!` in `q78-memory.conf`). By hand, when no pacman runs: `sudo rm /var/lib/pacman/db.lck`.
 
-## The home page and tiling (q78-tablet 1.43)
+## The home page (q78-tablet 1.43)
 After dwm and dmenu, inside phosh, so that its top bar, lock screen and keyboard stay: one status line (processor, memory, storage, battery with the power going in or out), a search field, and all apps in one list, pinned ones first (hold an app to pin or remove it). Enter opens the marked result. The two pages with widgets of 1.41 are gone; notes written there stay in `~/.local/share/q78/notes.txt`. At rest bar and home take 3 ms of processor a second (19 before) and 95 MB.
 
-**Tiling.** The fourth button shows the layout, as in dwm: `[M]` every app fills the screen, `[]=` the two apps used last share it, the newest left. In `[]=` a new app is placed by itself, and when one is closed the other fills the screen again. phoc knows only halves, so there are never more than two. The choice is kept in `~/.config/q78/home.json` (`tile`).
+**Every app fills the screen (1.47).** Tiling (1.43 to 1.46) and the older side by side are gone at the owner's wish: this screen is too small to share. phoc's `auto-maximize` is on and locked (`files/dconf.locks`), because phosh writes that key itself when it thinks a mouse and keyboard are attached; with it phoc ignores title drags, tile shortcuts and an app's own wish to be smaller. `q78-navbar` also enlarges whatever still reports itself smaller. Dialogs keep their size.
+
+The home page used to shrink to a dot behind an app, since phoc draws covered windows too and apps ran a third slower. With `auto-maximize` it cannot shrink, so it is unmapped instead and comes back when the app closes; phosh's overview does not open in between.
+
+**The screen stays lit (1.47).** `idle-delay=0` and `idle-dim=false`: it neither dims nor goes dark by itself, only the power key does that. `q78-navbar` resets both keys once in the user's own settings (`awake` in its conf); a later choice in Settings is kept.
 
 **Row over the keyboard** (Paste, Emoji, Hide): a layer-shell window on the BOTTOM layer, so the keyboard gets its place first and the row lies on top of it. An emoji goes in by way of the clipboard, and the text copied before comes back.
 

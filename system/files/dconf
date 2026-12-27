@@ -26,11 +26,12 @@ lock-enabled=false
 picture-uri='file:///usr/share/backgrounds/q78/arch-dark.png'
 
 [org/gnome/desktop/session]
-idle-delay=uint32 300
+idle-delay=uint32 0
 
 [org/gnome/settings-daemon/plugins/power]
 sleep-inactive-ac-type='nothing'
 sleep-inactive-battery-type='nothing'
+idle-dim=false
 power-button-action='nothing'
 
 [org/gnome/desktop/wm/preferences]
@@ -47,7 +48,7 @@ favorites=['com.brave.Browser.desktop','org.telegram.desktop.desktop','rocks.kor
 quick-settings=['dark-mode-quick-setting','screenshot-quick-setting','night-light-quick-setting','caffeine-quick-setting']
 
 [sm/puri/phoc]
-auto-maximize=false
+auto-maximize=true
 
 # no sound when the cable goes in or out, nor other event sounds
 [org/gnome/desktop/sound]
