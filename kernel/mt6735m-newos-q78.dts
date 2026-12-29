@@ -272,3 +272,10 @@
 	clock-frequency = <100000>;
 	accelerometer@62 { compatible = "memsensing,msa311"; reg = <0x62>; vdd-supply = <&vio18_fixed>; vdd-io-supply = <&vio18_fixed>; };
 };
+
+/* The processor's counter stands still in deep sleep. Without this the kernel trusts it, and the clock is late by the whole sleep. */
+/ {
+	timer {
+		arm,no-tick-in-suspend;
+	};
+};

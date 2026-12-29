@@ -91,6 +91,18 @@ that work at the moment of the tap.
 `drv/q78-battery.c` keeps the level in the upper byte of the clock chip's alarm-hour register and starts from it, so the percentage
 no longer jumps after a restart (was 77 → 89, now 92 → 92). Internal resistance used: 125 mΩ.
 
+**Corrected in kernel package 7.4.0.30.** The level still jumped: on 27 December the tablet went off at 36 %, started on the charger at
+56 %, reached "100 %" 64 minutes later with 845 mA still flowing in, and showed 84 % after the next start. The coulomb counter was right
+all along; the voltage misled. After minutes at 1 A it is up to 0.1 V away from the resting voltage, which on the flat part of the curve
+is 20 % and more. Now: the kept level is given up only for a difference the current cannot explain; while charging, the voltage can only
+lower the level, not raise it; and 100 % is shown when the charging current has run out. `q78-battest` on the tablet (from the Mac
+`ssh/c log battery | battest | batrest | batraw`) shows the gauge's line at every start, the history, a one-minute load test and a
+four-minute rest.
+
+**The clock stood still in sleep** (it was 36 hours late until the network corrected it): the processor's counter stops in deep sleep,
+but Linux took it for one that goes on and so did not ask the clock chip. `arm,no-tick-in-suspend` in the board file cures it;
+`ssh/c log batsleep` tests it with 60 s of sleep.
+
 ## Building the tablet package
 
 `a64/pkg/make.sh VERSION [send]` builds and signs `q78-tablet`, and with `send` installs it over the cable.

@@ -106,7 +106,9 @@ Phosh alone was not enough on an 800 x 1280 screen with three hardware keys, so 
 - **Speaker gain.** At the vendor's amplifier setting a full-scale signal clips. Eight tones from -18 to 0 dBFS, judged by ear,
   found the limit; the amplifier now runs 5 dB lower (`62-q78-sound.rules`).
 - **Battery level over a restart.** The level is kept in a spare register of the clock chip, so the percentage no longer jumps
-  after a restart (`q78-battery.c`).
+  after a restart. The percentage comes from the current that flowed; the voltage, which misleads by 20 % and more under 1 A, only
+  corrects it, and never upwards while charging (`q78-battery.c`; `q78-battest` shows what the gauge did).
+- **Clock after sleep.** The processor's counter stops in deep sleep; `arm,no-tick-in-suspend` makes Linux ask the clock chip.
 
 ## What is deliberately not here
 

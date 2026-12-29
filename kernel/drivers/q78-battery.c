@@ -5,7 +5,9 @@
  * The charger keeps the settings the vendor kernel uses (4.2 V, register values below); we only restore
  * them if the chip lost them, and feed its watchdog. State of charge = coulomb counter, slowly pulled
  * towards the open-circuit-voltage curve of this battery. The curve is nearly flat between 75 and 87 % (18 mV), so
- * there it pulls less, and a start goes on from the level kept in the clock's spare bits if the voltage allows it.
+ * there it pulls less, and a start goes on from the level kept in the clock's spare bits unless the voltage rules it out.
+ * While charging, the voltage stays above the true one for longer than a resistance can explain: then it is only an upper
+ * limit. 100 % is shown when the charging current has run out, not before.
  */
 #include <linux/delay.h>
 #include <linux/i2c.h>
@@ -39,6 +41,8 @@
 #define R_INT_MOHM	125	/* measured from -1207 to +265 mA: one open-circuit voltage fits all; the vendor kernel says 98 */
 #define FG_GAIN		216	/* percent; matches the vendor kernel's reading on this board */
 #define POLL_MS		10000
+#define CHARGING_UA	150000	/* from here on the voltage says too much */
+#define ALMOST_UAH	(QMAX_UAH / 1000 * 970)	/* shown as 99 % */
 
 /* open-circuit voltage at 0,1,2..100 % depth of discharge (mV) */
 static const u16 ocv[101] = {
@@ -145,13 +149,18 @@ static void level_keep(struct q78_bat *b)
 		b->kept = pct;
 }
 
+/*
+ * A tablet that starts draws or charges 1 A, and the voltage is then up to 0.1 V off for minutes. The kept level is wrong only if
+ * the battery was charged or emptied while no kernel ran, so it is given up only for a difference which the current cannot explain.
+ */
 static void level_start(struct q78_bat *b)
 {
-	int kept = level_load(b) * 10, lo = ocv_to_permille(b->ocv_mv - 25), hi = ocv_to_permille(b->ocv_mv + 25);
-	int pm = kept && kept >= lo - 30 && kept <= hi + 30 ? kept : ocv_to_permille(b->ocv_mv);
+	int slack = 40 + abs(b->ua) / 10000, kept = level_load(b) * 10, volt = ocv_to_permille(b->ocv_mv);
+	int lo = ocv_to_permille(b->ocv_mv - slack), hi = ocv_to_permille(b->ocv_mv + slack);
+	int pm = kept && kept >= lo - 30 && kept <= hi + 30 ? kept : volt;
 
-	dev_info(&b->chg->dev, "kept level %d, voltage says %d..%d (%d mV, %d mA): starting at %d per mille\n",
-		 kept, lo, hi, b->ocv_mv, b->ua / 1000, pm);
+	dev_info(&b->chg->dev, "kept level %d, voltage says %d (%d..%d; %d mV, %d mA, counter %lld): starting at %d per mille\n",
+		 kept, volt, lo, hi, b->ocv_mv, b->ua / 1000, div_s64(b->car_uah, 1000), pm);
 	b->q_uah = (s64)QMAX_UAH / 1000 * pm;
 	b->started = true;
 }
@@ -162,6 +171,21 @@ static int pull(struct q78_bat *b)
 	int i = clamp(100 - ocv_to_permille(b->ocv_mv) / 10, 5, 95), mv10 = ocv[i - 5] - ocv[i + 5];
 
 	return 120 * clamp(100 / max(mv10, 1), 1, 10) * (abs(b->ua) > 600000 ? 2 : 1);
+}
+
+static void level_correct(struct q78_bat *b)
+{
+	s64 diff = (s64)QMAX_UAH / 1000 * ocv_to_permille(b->ocv_mv) - b->q_uah;
+
+	if (b->status == POWER_SUPPLY_STATUS_FULL) {
+		b->q_uah += QMAX_UAH / 300;		/* the current has run out: 2 % a minute up to full */
+	} else {
+		if (diff < 0 || b->ua < CHARGING_UA)
+			b->q_uah += div_s64(diff, pull(b));
+		if (b->ua >= CHARGING_UA)
+			b->q_uah = min_t(s64, b->q_uah, ALMOST_UAH);
+	}
+	b->q_uah = clamp_t(s64, b->q_uah, 0, QMAX_UAH);
 }
 
 static void charger_keep(struct q78_bat *b)
@@ -187,7 +211,7 @@ static void charger_keep(struct q78_bat *b)
 static void q78_poll(struct work_struct *w)
 {
 	struct q78_bat *b = container_of(w, struct q78_bat, work.work);
-	int uv, ua = 0, target, old_online, old_status, old_pct;
+	int uv, ua = 0, old_online, old_status, old_pct;
 	unsigned int chr = 0;
 	s64 car = 0;
 
@@ -201,15 +225,13 @@ static void q78_poll(struct work_struct *w)
 	b->uv = uv;
 	b->ua = ua;
 	b->ocv_mv = uv / 1000 - ua / 1000 * R_INT_MOHM / 1000;
-	target = ocv_to_permille(b->ocv_mv);
-	if (!b->started) {
-		level_start(b);
-	} else {
+	if (b->started)
 		b->q_uah += car - b->car_uah;
-		b->q_uah += div_s64((s64)QMAX_UAH / 1000 * target - b->q_uah, pull(b));
-		b->q_uah = clamp_t(s64, b->q_uah, 0, QMAX_UAH);
-	}
 	b->car_uah = car;
+	if (b->started)
+		level_correct(b);
+	else
+		level_start(b);
 	level_keep(b);
 	regmap_read(b->pmic, CHR_CON0, &chr);
 	b->online = !!(chr & BIT(5));

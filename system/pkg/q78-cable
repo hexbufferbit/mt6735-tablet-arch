@@ -10,6 +10,11 @@ log)	case $arg in
 	prev) journalctl -b -1 --no-pager | grep -v -E 'audit|mtk-msdc' | tail -150 ;;
 	now) journalctl -b --no-pager | grep -v -E 'audit|mtk-msdc|Endpoint' | tail -260 ;;
 	screen) q78-screen 2>&1 ;;
+	battery) q78-battest 2>&1 ;;
+	battest) q78-battest test 2>&1 ;;
+	batraw) q78-battest raw 2>&1 ;;
+	batrest) q78-battest rest 2>&1 ;;
+	batsleep) q78-battest sleep 2>&1 ;;
 	boots) journalctl --list-boots --no-pager | tail -12 ;;
 	sleep) for b in -7 -6 -5 -4 -3 -2 -1 0; do echo "=== start $b"; journalctl -b $b --no-pager -o short-monotonic 2>/dev/null | grep -E 'PM: |suspend|Suspend|q78-sleep|q78-wake|q78-keys|Power key|wlan_gen2|Oops|Unable to handle|Internal error|Call trace|pc :|BTIF|WMT-|q78 panel|cable set up|Freezing|refusing|hung|blocked for' | grep -v 'uptime' | tail -70; echo "--- last lines"; journalctl -b $b --no-pager -o short-monotonic -n 6 2>/dev/null; done ;;
 	keyboard) for b in -3 -2 -1 0; do echo "=== start $b"; journalctl -b $b --no-pager 2>/dev/null | grep -i -E 'squeekboard|osk|q78-navbar|phosh.*(input|osk)|phoc.*(input|virtual)' | tail -40; done ;;

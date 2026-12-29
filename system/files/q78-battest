@@ -1,0 +1,26 @@
+#!/bin/bash
+# q78-battest [test] : what the battery gauge did: its line at every start, the history of the last days, the state now.
+# "raw" prints the recorded percent and power with their times, and every sleep. "test" also measures for a minute: runs from the battery although the cable is in, then charges again (internal resistance).
+B=/sys/class/power_supply/battery; I=/sys/module/q78_battery/parameters/inhibit
+r(){ cat $B/$1; }; line(){ echo "$(date +%T) $1 $(r capacity)% $(($(r voltage_now)/1000)) mV $(($(r current_now)/1000)) mA ocv $(($(r voltage_ocv)/1000)) q $(($(r charge_now)/1000)) count $(($(r charge_counter)/1000)) $(r status)"; }
+if [ "$1" = test ]; then
+	trap 'echo 0 > $I' EXIT; line start; echo 1 > $I; for n in 1 2 3 4 5 6 7 8 9; do sleep 4; line battery; done; echo 0 > $I; for n in 1 2 3 4 5 6; do sleep 4; line charging; done; exit 0
+fi
+if [ "$1" = raw ]; then
+	for k in charge rate; do for f in /var/lib/upower/history-$k-*.dat; do echo "# $k ${f##*/}"; tail -3000 "$f"; done; done
+	echo "# sleeps"; journalctl -b all --no-pager -o short-unix -g 'PM: suspend (entry|exit)|q78-sleep|Power key' 2>/dev/null | tail -80 | cut -c1-200; exit 0
+fi
+O=/run/q78-battest.log
+case $1 in
+rest)	# the true level: 4 minutes from the battery with a dark screen, so that the voltage settles
+	systemd-run -q --collect --unit=q78-battest "$0" rest-now; exit ;;
+rest-now) L=/sys/class/backlight/backlight/bl_power; trap 'echo 0 > $I; echo 0 > $L' EXIT; echo 1 > $I; echo 4 > $L
+	{ echo "rest"; for n in $(seq 16); do sleep 15; line rest; done; } > $O; exit ;;
+sleep)	# does the clock go on in sleep? 60 s of real sleep; it wakes by itself
+	systemd-run -q --collect --unit=q78-battest "$0" sleep-now; exit ;;
+sleep-now) P=/sys/module/q78_spm/parameters/seconds; R=/sys/class/rtc/rtc0/since_epoch; trap 'echo 0 > $P' EXIT; echo 60 > $P
+	{ line before; echo "clock $(date +%s) clock chip $(cat $R)"; systemctl suspend; sleep 14; echo "clock $(date +%s) clock chip $(cat $R)"; line after; } > $O 2>&1; exit ;;
+esac
+line now; [ -s $O ] && { echo "== last test"; cat $O; }
+echo "== starts"; journalctl -k -b all --no-pager -o short-iso -g 'starting at|gauge read' 2>/dev/null | tail -40 | cut -c1-190
+echo "== history (time, percent, state)"; for f in /var/lib/upower/history-charge-*.dat; do echo "# ${f##*/}"; tail -400 "$f" | awk '{ if ($2!=o || $3!=s) print strftime("%m-%d %H:%M",$1), $2, $3; o=$2; s=$3 }' | tail -260; done
